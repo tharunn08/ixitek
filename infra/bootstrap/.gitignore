@@ -1,0 +1,14 @@
+# Terraform working files and state — never commit these.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+# Real values (account IDs, email, IPs) stay local; only *.example is committed.
+terraform.tfvars
+*.auto.tfvars
+backend.hcl
+# One-time adoption file written by scripts/discover.sh.
+imports.tf
