@@ -143,3 +143,26 @@ test("legacy routes still work: enquiry submit + staff list + soft delete", asyn
   const row = await db.one("SELECT deleted_at FROM enquiries WHERE id = :id", { id: sub.body.record.id });
   assert.ok(row.deleted_at, "soft deleted, not destroyed");
 });
+
+test("monitoring: /api/metrics is hidden without the token and serves Prometheus text with it", async () => {
+  const token = "m".repeat(48); // gitleaks:allow (test fixture)
+  const previous = process.env.METRICS_TOKEN;
+  try {
+    delete process.env.METRICS_TOKEN;
+    assert.equal((await request(app).get("/api/metrics").set("Authorization", `Bearer ${token}`)).status, 404, "off when no token is configured");
+
+    process.env.METRICS_TOKEN = token;
+    assert.equal((await request(app).get("/api/metrics")).status, 404, "no header → 404");
+    assert.equal((await request(app).get("/api/metrics").set("Authorization", "Bearer wrong")).status, 404, "wrong token → 404");
+
+    await request(app).get("/api/health").expect(200);
+    const res = await request(app).get("/api/metrics").set("Authorization", `Bearer ${token}`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers["content-type"], /^text\/plain/);
+    assert.match(res.text, /http_requests_total\{method="GET",route="\/api\/health",status="200",status_class="2xx"\} \d+/);
+    assert.match(res.text, /^ixitek_db_up 1$/m);
+  } finally {
+    if (previous === undefined) delete process.env.METRICS_TOKEN;
+    else process.env.METRICS_TOKEN = previous;
+  }
+});

@@ -143,6 +143,13 @@ function assertProductionSafe() {
     problems.push("DB_USER and DB_NAME (MySQL) must be set.");
   }
 
+  // GET /api/metrics is off without a token; when on, the token must be strong.
+  if (env.METRICS_TOKEN && env.METRICS_TOKEN.length < 32) {
+    problems.push(
+      "METRICS_TOKEN must be at least 32 random characters (or unset to turn /api/metrics off)."
+    );
+  }
+
   if (
     isProd &&
     config.owner.password &&

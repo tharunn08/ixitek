@@ -10,6 +10,9 @@ One Node.js application (Hostinger Node.js Web App):
 | [`docs/FINAL_REPORT.md`](docs/FINAL_REPORT.md) | Architecture, modules, schema, APIs, payments, charges, email, backups, security, performance, test results, limitations |
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Exact Hostinger steps, environment variables, Razorpay/email/backup setup, go-live checklist, rollback |
 | [`docs/IMPLEMENTATION_ASSESSMENT.md`](docs/IMPLEMENTATION_ASSESSMENT.md) | Original audit and plan |
+| [`docs/DEVOPS.md`](docs/DEVOPS.md) | CI/CD, Docker + blue/green on AWS, Terraform, monitoring, backups, security — the DevOps overview |
+| [`infra/README.md`](infra/README.md) | Terraform for the AWS deployment (EC2, RDS, S3, alarms, OIDC) and how to adopt the running servers |
+| [`monitoring/README.md`](monitoring/README.md) | Prometheus, Grafana, Alertmanager, uptime checks of all sites — install and runbook |
 
 ## What the platform does
 

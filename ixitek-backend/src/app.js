@@ -12,6 +12,7 @@ const { config } = require("./core/config.js");
 const requestId = require("./core/requestId.js");
 const { errorHandler, notFound } = require("./core/errors.js");
 const db = require("./core/db.js");
+const { createMetrics } = require("./core/metrics.js");
 
 const authRoutes = require("./routes/auth.js");
 const enquiryRoutes = require("./routes/enquiries.js");
@@ -48,6 +49,9 @@ function buildApp() {
   app.set("trust proxy", /^\d+$/.test(String(config.trustProxy)) ? Number(config.trustProxy) : config.trustProxy);
 
   app.use(requestId);
+  // Prometheus request metrics (GET /api/metrics, token-protected — see core/metrics.js).
+  const metrics = createMetrics({ dbPing: () => db.ping() });
+  app.use(metrics.middleware);
   // gzip/deflate for HTML, JSON, JS and CSS (PDF downloads and images are already compressed).
   app.use(compression({ threshold: 1024, filter: (req, res) => !/^(application\/pdf|image\/)/.test(String(res.getHeader("Content-Type") || "")) && compression.filter(req, res) }));
   app.use(
@@ -93,6 +97,8 @@ function buildApp() {
     }
     res.status(dbOk ? 200 : 503).json({ ok: dbOk, service: "ixitek-backend", db: dbOk ? "up" : "down", time: new Date().toISOString() });
   });
+  // Off unless METRICS_TOKEN is set; answers only `Authorization: Bearer <token>`.
+  app.get(metrics.path, metrics.handler(notFound));
 
   app.use("/api/auth", authRoutes);
   app.use("/api/enquiries", enquiryRoutes);

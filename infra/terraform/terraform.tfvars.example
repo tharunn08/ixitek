@@ -1,0 +1,27 @@
+# Copy to terraform.tfvars (git-ignored) — or let scripts/discover.sh write it
+# from your real AWS account. Values for an EXISTING server must match it.
+
+aws_region  = "ap-south-1"
+alert_email = "you@example.com"
+
+# App server (EC2)
+instance_type     = "t3.small"
+root_volume_size  = 20
+ssh_ingress_cidrs = [] # [] = SSH closed; use Session Manager (aws ssm start-session)
+# subnet_id               = "subnet-0123456789abcdef0"
+# web_security_group_name = "launch-wizard-1"
+# create_eip              = true
+
+# Database (RDS)
+db_identifier        = "ixitek-production"
+db_engine            = "mysql"
+db_engine_version    = "8.0"
+db_instance_class    = "db.t3.micro"
+db_allocated_storage = 20
+db_username          = "admin"
+# db_subnet_group_name = "default-vpc-0123456789abcdef0"
+
+# CI plan role (after infra/bootstrap)
+# terraform_state_bucket = "ixitek-tfstate-123456789012"
+
+monthly_budget_usd = 25
