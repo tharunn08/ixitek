@@ -1,0 +1,44 @@
+# External uptime check of every website, from GitHub's network — it still
+# works when the AWS server (and the Prometheus on it) is down.
+# A failure opens ONE "uptime" issue (GitHub emails you) and closes it on recovery.
+# Note: GitHub pauses scheduled workflows after 60 days without repo activity.
+name: Uptime
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *" # every 15 minutes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check every site (3 tries each)
+        id: check
+        run: bash monitoring/uptime/check-sites.sh monitoring/prometheus/sites.yml
+
+      - name: Open, update or close the incident issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DOWN: ${{ steps.check.outputs.down }}
+        run: bash monitoring/uptime/incident.sh
+
+      - name: Fail the run while a site is down
+        if: steps.check.outputs.down != ''
+        env:
+          DOWN: ${{ steps.check.outputs.down }}
+        run: |
+          echo "::error::Down: $DOWN"
+          exit 1

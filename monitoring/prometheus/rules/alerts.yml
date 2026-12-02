@@ -1,0 +1,188 @@
+# Alert rules. Unit-tested by prometheus/tests/alerts.test.yml (promtool test rules).
+# severity: critical → email + Telegram, repeats hourly; warning → email, every 4 h.
+groups:
+  - name: sites
+    rules:
+      - alert: SiteDown
+        expr: probe_success{job="sites"} == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.site }} is DOWN"
+          description: "{{ $labels.instance }} has failed every check for 3 minutes."
+
+      - alert: SiteSlow
+        expr: probe_duration_seconds{job="sites"} > 5 and probe_success{job="sites"} == 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.site }} is slow"
+          description: "{{ $labels.instance }} takes {{ $value | printf \"%.1f\" }} s to answer."
+
+      - alert: TlsCertificateExpiring
+        expr: (probe_ssl_earliest_cert_expiry{job="sites"} - time()) / 86400 < 14
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "HTTPS certificate for {{ $labels.site }} expires soon"
+          description: "Expires in {{ $value | printf \"%.0f\" }} days. Check auto-renewal."
+
+      - alert: TlsCertificateExpiring
+        expr: (probe_ssl_earliest_cert_expiry{job="sites"} - time()) / 86400 < 3
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "HTTPS certificate for {{ $labels.site }} expires in {{ $value | printf \"%.0f\" }} days"
+          description: "Renew it now or browsers will block the site."
+
+  - name: ixitek-app
+    rules:
+      - alert: IxitekAppDown
+        expr: sum(up{job="ixitek-app"}) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "IXITEK app is not answering"
+          description: "Neither blue (5001) nor green (5002) returns metrics. Check `docker ps` and the last deploy."
+
+      - alert: IxitekDatabaseDown
+        expr: max(ixitek_db_up{job="ixitek-app"}) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "IXITEK cannot reach its database"
+          description: "The app is running but every database ping fails. Check RDS status and DB_HOST."
+
+      - alert: IxitekHighErrorRate
+        expr: |
+          sum(rate(http_requests_total{job="ixitek-app",status_class="5xx"}[5m]))
+            / sum(rate(http_requests_total{job="ixitek-app"}[5m])) > 0.05
+          and sum(rate(http_requests_total{job="ixitek-app"}[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "IXITEK server errors are high"
+          description: "{{ $value | humanizePercentage }} of requests fail with 5xx."
+
+      - alert: IxitekSlowResponses
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{job="ixitek-app",route!~"/assets/.*|static"}[5m]))
+          ) > 1.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "IXITEK responses are slow"
+          description: "95% of requests take up to {{ $value | printf \"%.2f\" }} s."
+
+      - alert: IxitekEventLoopLag
+        expr: max(nodejs_eventloop_lag_p99_seconds{job="ixitek-app"}) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "IXITEK Node.js event loop is blocked"
+          description: "p99 event-loop delay is {{ $value | printf \"%.2f\" }} s; something is hogging the CPU."
+
+      - alert: IxitekBothColorsRunning
+        expr: count(up{job="ixitek-app"} == 1) > 1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Blue and green are both running"
+          description: "A deploy probably stopped half way; the idle color is using memory."
+
+  - name: host
+    rules:
+      - alert: HostDiskSpaceLow
+        expr: 100 * node_filesystem_avail_bytes{job="node",mountpoint="/"} / node_filesystem_size_bytes{job="node",mountpoint="/"} < 15
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Server disk is {{ $value | printf \"%.0f\" }}% free"
+          description: "Clean old Docker images (docker image prune -a) or grow the disk (root_volume_size in Terraform)."
+
+      - alert: HostDiskSpaceLow
+        expr: 100 * node_filesystem_avail_bytes{job="node",mountpoint="/"} / node_filesystem_size_bytes{job="node",mountpoint="/"} < 5
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Server disk is almost full ({{ $value | printf \"%.0f\" }}% free)"
+          description: "Deploys, backups and MySQL dumps will fail when it is full."
+
+      - alert: HostDiskWillFillIn24Hours
+        expr: predict_linear(node_filesystem_avail_bytes{job="node",mountpoint="/"}[6h], 86400) < 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Server disk will be full within 24 hours at the current rate"
+          description: "Something is writing a lot (logs, backups, images)."
+
+      - alert: HostMemoryLow
+        expr: 100 * node_memory_MemAvailable_bytes{job="node"} / node_memory_MemTotal_bytes{job="node"} < 10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Server memory is {{ $value | printf \"%.0f\" }}% free"
+          description: "The kernel may start killing processes (OOM)."
+
+      - alert: HostOutOfMemoryKill
+        expr: increase(node_vmstat_oom_kill{job="node"}[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "The kernel killed a process for lack of memory"
+          description: "Check which container restarted: docker ps -a."
+
+      - alert: HostHighCpu
+        expr: 100 * (1 - avg(rate(node_cpu_seconds_total{job="node",mode="idle"}[5m]))) > 90
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Server CPU is {{ $value | printf \"%.0f\" }}% busy"
+          description: "Sustained high CPU; on t2/t3 servers this also burns CPU credits."
+
+  - name: monitoring
+    rules:
+      # Always firing. Alertmanager forwards it to a dead man's switch
+      # (e.g. healthchecks.io) that emails you when it STOPS arriving —
+      # i.e. when this whole monitoring stack or the server is down.
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: "Monitoring pipeline heartbeat"
+          description: "If this stops arriving, Prometheus or Alertmanager is down."
+
+      - alert: MonitoringTargetDown
+        expr: up{job=~"node|blackbox|alertmanager"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Monitoring component {{ $labels.job }} is down"
+          description: "Run: cd ~/ixitek-monitoring && docker compose ps"
+
+      - alert: AlertmanagerNotificationsFailing
+        expr: rate(alertmanager_notifications_failed_total[10m]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Alert notifications to {{ $labels.integration }} are failing"
+          description: "Check SMTP/Telegram settings: docker logs ixitek-monitoring-alertmanager-1"
