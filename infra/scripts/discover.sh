@@ -71,6 +71,7 @@ fi
 echo "Instance: $INSTANCE_ID"
 
 IFS=$'\t' read -r INSTANCE_TYPE SUBNET_ID VPC_ID ROOT_DEVICE PROFILE_ARN INSTANCE_NAME < <(
+  # shellcheck disable=SC2016 # backticks are JMESPath literals, not shell
   q ec2 describe-instances --instance-ids "$INSTANCE_ID" \
     --query 'Reservations[0].Instances[0].[InstanceType,SubnetId,VpcId,RootDeviceName,IamInstanceProfile.Arn,Tags[?Key==`Name`]|[0].Value]'
 )
@@ -85,6 +86,7 @@ if [[ ${#SG_IDS[@]} -gt 1 ]]; then
 fi
 WEB_SG="${SG_IDS[0]}"
 IFS=$'\t' read -r WEB_SG_NAME < <(q ec2 describe-security-groups --group-ids "$WEB_SG" --query 'SecurityGroups[0].GroupName')
+# shellcheck disable=SC2016 # backticks are JMESPath literals, not shell
 read -r -a SSH_CIDRS <<<"$(q ec2 describe-security-groups --group-ids "$WEB_SG" --query 'SecurityGroups[0].IpPermissions[?FromPort==`22`].IpRanges[].CidrIp')"
 read -r -a OPEN_PORTS <<<"$(q ec2 describe-security-groups --group-ids "$WEB_SG" --query 'SecurityGroups[0].IpPermissions[].FromPort')"
 for p in "${OPEN_PORTS[@]}"; do
@@ -223,6 +225,7 @@ echo
 echo "Wrote terraform.tfvars and imports.tf"
 echo
 echo "Current security group rules on $WEB_SG_NAME ($WEB_SG):"
+# shellcheck disable=SC2016 # backticks are JMESPath literals, not shell
 command aws --region "$REGION" ec2 describe-security-groups --group-ids "$WEB_SG" --output table \
   --query 'SecurityGroups[0].IpPermissions[].{Port:FromPort,Proto:IpProtocol,From:join(`,`,IpRanges[].CidrIp)}'
 

@@ -14,7 +14,7 @@ for v in ALERT_EMAIL_TO ALERT_EMAIL_FROM ALERT_SMTP_HOST ALERT_SMTP_PORT ALERT_S
     exit 1
   fi
   # Values go into double-quoted YAML strings: refuse characters that would break out.
-  if [[ "${!v}" == *'"'* || "${!v}" == *'\'* || "${!v}" == *$'\n'* ]]; then
+  if [[ "${!v}" == *\"* || "${!v}" == *\\* || "${!v}" == *$'\n'* ]]; then
     echo "render-config.sh: $v contains a quote, backslash or newline" >&2
     exit 1
   fi
