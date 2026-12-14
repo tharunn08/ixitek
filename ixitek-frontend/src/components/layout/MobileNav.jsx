@@ -170,6 +170,19 @@ export default function MobileNav({ open, onClose }) {
                                 </Link>
                               </li>
                             )}
+                            {cat.slug === "enterprise-solutions" && (
+                              <li className="py-1.5">
+                                <a
+                                  href="https://fixifax.com/"
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={onClose}
+                                  className="text-sm text-ink-500"
+                                >
+                                  FixiFax
+                                </a>
+                              </li>
+                            )}
                           </motion.ul>
                         )}
                       </AnimatePresence>
