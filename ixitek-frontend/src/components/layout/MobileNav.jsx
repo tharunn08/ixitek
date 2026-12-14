@@ -177,7 +177,7 @@ export default function MobileNav({ open, onClose }) {
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   onClick={onClose}
-                                  className="text-sm text-ink-500"
+                                  className="text-sm text-brand-600"
                                 >
                                   FixiFax
                                 </a>

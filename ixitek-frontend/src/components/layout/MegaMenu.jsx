@@ -108,7 +108,7 @@ export default function MegaMenu({ open, onClose }) {
                           target="_blank"
                           rel="noopener noreferrer"
                           onClick={onClose}
-                          className="focus-ring block rounded px-1.5 py-0.5 text-sm text-ink-500 transition-colors hover:text-brand-600"
+                          className="focus-ring block rounded px-1.5 py-0.5 text-sm text-brand-600 transition-colors hover:text-brand-700"
                         >
                           FixiFax
                         </a>
