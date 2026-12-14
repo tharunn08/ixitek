@@ -33,7 +33,7 @@
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
     "morgan": "^1.10.0",
-    "multer": "^2.4.0",
+    "multer": "^2.5.0",
     "mysql2": "^3.24.4",
     "node-sqlite3-wasm": "^0.8.60",
     "nodemailer": "^10.0.10",
@@ -49,6 +49,9 @@
     "node": ">=18"
   },
   "optionalDependencies": {
-    "sharp": "^0.35.4"
+    "sharp": "^0.35.6"
+  },
+  "overrides": {
+    "unzipper": "^0.12.5"
   }
 }
