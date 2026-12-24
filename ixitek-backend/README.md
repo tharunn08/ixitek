@@ -126,6 +126,7 @@ before going live.
 | POST | `/api/admin/staff` | owner only | Add a teammate |
 | DELETE | `/api/admin/staff/:id` | owner only | Remove a teammate |
 | GET | `/api/admin/stats` | staff/owner | Dashboard counters |
+| GET | `/api/admin/attention` | staff/owner | Records waiting for staff per section (navigation dots) |
 | GET | `/api/admin/backups` | owner only | List existing on-disk backups |
 | POST | `/api/admin/backups` | owner only | Trigger an on-demand backup |
 

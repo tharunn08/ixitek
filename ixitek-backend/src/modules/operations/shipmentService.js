@@ -35,6 +35,9 @@ const FLOW = {
   returned: [],
   cancelled: [],
 };
+/** Orders with units still to ship or an open (preparing/packed) shipment. */
+const TO_SHIP_SQL = `FROM orders o WHERE o.status IN ('confirmed','processing','packed','shipped','in_transit')
+      AND (EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.qty > i.qty_shipped) OR EXISTS (SELECT 1 FROM shipments s WHERE s.order_id = o.id AND s.status IN ('preparing','packed')))`;
 const ORDER_SHIPPABLE = ["confirmed", "processing", "packed", "shipped", "in_transit", "out_for_delivery"];
 
 async function remainingByItem(conn, orderId) {
@@ -205,4 +208,4 @@ async function listForOrder(orderId, { internal = false } = {}) {
   return out;
 }
 
-module.exports = { create, updateStatus, listForOrder, registerAdapter, remainingByItem, FLOW };
+module.exports = { create, updateStatus, listForOrder, registerAdapter, remainingByItem, FLOW, TO_SHIP_SQL };

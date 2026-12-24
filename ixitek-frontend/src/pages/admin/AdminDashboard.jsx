@@ -8,6 +8,8 @@ import EnquiryDetailDrawer from "../../components/admin/EnquiryDetailDrawer.jsx"
 import StaffManager from "../../components/admin/StaffManager.jsx";
 import { useAdminAuth } from "../../context/AdminAuthContext.jsx";
 import { hasPermission } from "../../lib/adminAuth.js";
+import { useNeedsAction } from "../../lib/useNeedsAction.js";
+import NeedsActionDot from "../../components/admin/NeedsActionDot.jsx";
 import {
   getEnquiries,
   loadEnquiries,
@@ -101,6 +103,8 @@ function exportUsersToCsv(users) {
 
 export default function AdminDashboard() {
   const { session, logout } = useAdminAuth();
+  const waiting = useNeedsAction();
+  const opsWaiting = Object.entries(waiting).some(([section, n]) => section !== "enquiries" && n > 0);
   const [view, setView] = useState("enquiries");
   const [records, setRecords] = useState(() => getEnquiries());
   const [users, setUsers] = useState(() => getUsers());
@@ -199,10 +203,11 @@ export default function AdminDashboard() {
             {hasPermission(session, "orders.read") && (
               <Link
                 to="/admin/orders"
-                className="focus-ring inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
+                className="focus-ring relative inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-brand-700"
               >
                 <Icon name="ShoppingCart" className="h-3.5 w-3.5" />
                 Orders &amp; operations
+                <NeedsActionDot show={opsWaiting} label="Some sections need action" className="absolute right-0 top-0" />
               </Link>
             )}
             {hasPermission(session, "catalog.read") && (

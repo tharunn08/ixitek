@@ -195,8 +195,7 @@ shipping.get("/queue", requirePermission("orders.read"), ah(async (req, res) => 
   const pg = paging(req);
   const pgA = paging(req, { pageParam: "activePage" });
   // Orders with units still to ship or an open (preparing/packed) shipment — oldest first.
-  const queueSql = `FROM orders o WHERE o.status IN ('confirmed','processing','packed','shipped','in_transit')
-      AND (EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.qty > i.qty_shipped) OR EXISTS (SELECT 1 FROM shipments s WHERE s.order_id = o.id AND s.status IN ('preparing','packed')))`;
+  const queueSql = ship.TO_SHIP_SQL;
   const rows = await query(
     `SELECT o.order_number, o.status, o.customer_name, o.country_code, o.shipping_method, o.placed_at,
             (SELECT SUM(qty - qty_shipped) FROM order_items WHERE order_id = o.id) AS to_ship,

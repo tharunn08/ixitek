@@ -33,6 +33,9 @@ function csrfToken() {
   return readCookie("ixitek_csrf") || csrfFallback;
 }
 
+/** Fired on window after every successful write, so counters can refresh. */
+export const WRITE_EVENT = "ixitek:write";
+
 class ApiError extends Error {
   constructor(message, status, { code, details, requestId } = {}) {
     super(message);
@@ -74,6 +77,7 @@ export async function apiFetch(path, { method = "GET", body, form, headers = {},
   if (!response.ok) {
     throw new ApiError(data?.error || `Request failed (${response.status}).`, response.status, { code: data?.code, details: data?.details, requestId: data?.requestId });
   }
+  if (!["GET", "HEAD"].includes(method)) window.dispatchEvent(new Event(WRITE_EVENT));
   return data;
 }
 

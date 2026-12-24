@@ -6,26 +6,29 @@ import { NavLink, Outlet, Link, useLocation } from "react-router-dom";
 import Logo from "../ui/Logo.jsx";
 import { Icon } from "../../lib/icons.jsx";
 import { useAdminAuth } from "../../context/AdminAuthContext.jsx";
+import { useNeedsAction } from "../../lib/useNeedsAction.js";
+import NeedsActionDot from "./NeedsActionDot.jsx";
 
+// `todo` = [section key from /api/admin/attention, what is waiting there].
 const NAV = [
-  { section: "Overview", items: [{ to: "/admin", label: "Enquiries & users", icon: "Inbox", perm: "admin.access", end: true }] },
+  { section: "Overview", items: [{ to: "/admin", label: "Enquiries & users", icon: "Inbox", perm: "admin.access", end: true, todo: ["enquiries", "new"] }] },
   {
     section: "Sales & orders",
     items: [
-      { to: "/admin/orders", label: "Orders", icon: "ShoppingCart", perm: "orders.read" },
-      { to: "/admin/rfqs", label: "RFQs", icon: "ClipboardList", perm: "rfq.manage" },
-      { to: "/admin/quotes", label: "Quotations", icon: "FileText", perm: "quotes.manage" },
-      { to: "/admin/crm", label: "CRM", icon: "Handshake", perm: "crm.manage" },
-      { to: "/admin/companies", label: "Companies", icon: "Building2", perm: "users.read" },
+      { to: "/admin/orders", label: "Orders", icon: "ShoppingCart", perm: "orders.read", todo: ["orders", "to process"] },
+      { to: "/admin/rfqs", label: "RFQs", icon: "ClipboardList", perm: "rfq.manage", todo: ["rfqs", "to review"] },
+      { to: "/admin/quotes", label: "Quotations", icon: "FileText", perm: "quotes.manage", todo: ["quotes", "in draft, not sent"] },
+      { to: "/admin/crm", label: "CRM", icon: "Handshake", perm: "crm.manage", todo: ["crm", "due for follow-up"] },
+      { to: "/admin/companies", label: "Companies", icon: "Building2", perm: "users.read", todo: ["companies", "waiting for approval"] },
     ],
   },
   {
     section: "Fulfilment & service",
     items: [
-      { to: "/admin/shipping", label: "Shipping", icon: "Truck", perm: "orders.read" },
-      { to: "/admin/returns", label: "Returns", icon: "RotateCcw", perm: "support.manage" },
-      { to: "/admin/tickets", label: "Support tickets", icon: "Headset", perm: "support.manage" },
-      { to: "/admin/procurement", label: "Procurement", icon: "Factory", perm: "procurement.manage" },
+      { to: "/admin/shipping", label: "Shipping", icon: "Truck", perm: "orders.read", todo: ["shipping", "to ship"] },
+      { to: "/admin/returns", label: "Returns", icon: "RotateCcw", perm: "support.manage", todo: ["returns", "to handle"] },
+      { to: "/admin/tickets", label: "Support tickets", icon: "Headset", perm: "support.manage", todo: ["tickets", "waiting for our reply"] },
+      { to: "/admin/procurement", label: "Procurement", icon: "Factory", perm: "procurement.manage", todo: ["procurement", "to send or pay"] },
     ],
   },
   { section: "Finance", items: [{ to: "/admin/finance", label: "Payments, invoices & email", icon: "Wallet", perm: ["finance.read", "email.manage"] }] },
@@ -65,6 +68,7 @@ export default function AdminShell() {
   const { session, logout, can } = useAdminAuth();
   const [open, setOpen] = useState(false);
   const location = useLocation();
+  const waiting = useNeedsAction();
   useEffect(() => setOpen(false), [location.pathname]);
 
   const nav = (
@@ -87,6 +91,7 @@ export default function AdminShell() {
                   >
                     <Icon name={i.icon} className="h-4 w-4 shrink-0" />
                     {i.label}
+                    {i.todo && <NeedsActionDot show={waiting[i.todo[0]] > 0} label={`Needs action: ${waiting[i.todo[0]]} ${i.todo[1]}`} className="ml-auto" />}
                   </NavLink>
                 </li>
               ))}
@@ -101,8 +106,9 @@ export default function AdminShell() {
     <div className="min-h-screen bg-ink-50/70">
       <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-3 border-b border-ink-100 bg-white px-4">
         <div className="flex items-center gap-3">
-          <button className="focus-ring rounded-lg p-1.5 text-ink-600 hover:bg-ink-100 lg:hidden" onClick={() => setOpen((v) => !v)} aria-label="Toggle navigation">
+          <button className="focus-ring relative rounded-lg p-1.5 text-ink-600 hover:bg-ink-100 lg:hidden" onClick={() => setOpen((v) => !v)} aria-label="Toggle navigation">
             <Icon name="Menu" className="h-5 w-5" />
+            <NeedsActionDot show={Object.values(waiting).some((n) => n > 0)} label="Some sections need action" className="absolute right-0.5 top-0.5" />
           </button>
           <Logo className="scale-90" />
           <span className="hidden text-xs font-semibold uppercase tracking-wide text-ink-400 sm:inline">Admin</span>

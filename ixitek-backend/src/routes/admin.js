@@ -7,6 +7,7 @@ const { requirePermission, invalidate } = require("../core/rbac.js");
 const { query, one } = require("../core/db.js");
 const audit = require("../core/audit.js");
 const { runBackup, listBackups } = require("../utils/backup.js");
+const attention = require("../modules/operations/attention.js");
 const { ah, badRequest, conflict, notFound, forbidden } = require("../core/errors.js");
 
 const router = express.Router();
@@ -102,6 +103,9 @@ router.get(
     res.json({ ...enquiryStats, totalUsers, products: Number(products.c), lowStock: Number(lowStock.c) });
   })
 );
+
+// Records waiting for staff, per admin section (reminder dots in the navigation).
+router.get("/attention", ah(async (req, res) => res.json({ counts: await attention.countsFor(req.user) })));
 
 router.get(
   "/audit",
