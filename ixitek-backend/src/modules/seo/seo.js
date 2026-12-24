@@ -16,7 +16,7 @@ const siteUrl = (req) => (process.env.PUBLIC_SITE_URL || `${req.protocol}://${re
 const SITE_NAME = "Ixitek Solutions";
 const DEFAULT_DESC = "Ixitek Solutions — fiber optic connectivity, network test & measurement, and data centre infrastructure for enterprise networks.";
 
-const PRIVATE = ["/admin", "/api/", "/account", "/checkout", "/cart", "/order/", "/quote/", "/rfq/", "/support/tickets/", "/login", "/signup"];
+const PRIVATE = ["/admin", "/api/", "/account", "/checkout", "/cart", "/order/", "/quote/", "/rfq/", "/support/tickets/", "/login", "/signup", "/business-register"];
 
 const router = express.Router();
 

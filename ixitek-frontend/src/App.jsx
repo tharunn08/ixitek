@@ -108,6 +108,8 @@ export default function App() {
             create account — standalone, no site header/footer. */}
         <Route path="login" element={<AdminLogin />} />
         <Route path="signup" element={<AdminLogin initialMode="signup" />} />
+        {/* Linked from the login page; the key remounts the card when moving between /login and here. */}
+        <Route path="business-register" element={<AdminLogin key="business" initialMode="business" />} />
         {/* Old bookmarked/shared admin login URL still works. */}
         <Route path="admin/login" element={<Navigate to="/login" replace />} />
 

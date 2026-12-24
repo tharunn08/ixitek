@@ -44,6 +44,14 @@ export async function register({ name, email, phone, company, password }) {
   return session;
 }
 
+/** Business register: customer login + company account (pending staff approval). */
+export async function registerBusiness({ businessName, gstin, name, phone, email, password }) {
+  const data = await apiFetch("/api/auth/register-business", { method: "POST", body: { businessName, gstin, name, phone, email, password } });
+  const session = toSession(data);
+  persistSession(session);
+  return session;
+}
+
 export function logout() {
   apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
   setCsrfToken(null);

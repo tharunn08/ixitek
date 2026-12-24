@@ -35,7 +35,7 @@ const comparePassword = (plain, hash) => bcrypt.compare(plain, hash);
 const findByEmail = (email) =>
   one(`SELECT ${COLS} FROM users WHERE email = :email AND deleted_at IS NULL`, { email: (email || "").trim().toLowerCase() });
 
-const findById = (id) => one(`SELECT ${COLS} FROM users WHERE id = :id AND deleted_at IS NULL`, { id });
+const findById = (id, conn = null) => one(`SELECT ${COLS} FROM users WHERE id = :id AND deleted_at IS NULL`, { id }, conn);
 
 function findAllByRole(role) {
   return query(`SELECT ${COLS} FROM users WHERE role = :role AND deleted_at IS NULL ORDER BY created_at DESC`, { role });
@@ -69,7 +69,7 @@ async function create({ name, email, phone = "", company = "", password, role = 
     },
     conn
   );
-  return findById(res.insertId);
+  return findById(res.insertId, conn);
 }
 
 function recordLogin(id, ip) {

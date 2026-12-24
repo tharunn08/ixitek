@@ -34,6 +34,12 @@ export function AdminAuthProvider({ children }) {
     return nextSession;
   }, []);
 
+  const registerBusiness = useCallback(async (payload) => {
+    const nextSession = await adminAuth.registerBusiness(payload);
+    setSession(nextSession);
+    return nextSession;
+  }, []);
+
   const logout = useCallback(() => {
     adminAuth.logout();
     setSession(null);
@@ -49,6 +55,7 @@ export function AdminAuthProvider({ children }) {
         can: (permission) => adminAuth.hasPermission(session, permission),
         login,
         register,
+        registerBusiness,
         logout,
       }}
     >

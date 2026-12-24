@@ -10,17 +10,27 @@ const EMAIL_RE = /^\S+@\S+\.\S+$/;
 
 const initialSignupForm = { name: "", email: "", phone: "", company: "", password: "", confirmPassword: "" };
 const initialSigninForm = { identifier: "", password: "" };
+const initialBusinessForm = { businessName: "", gstin: "", name: "", phone: "", email: "", password: "", confirmPassword: "" };
+
+const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const MOBILE_RE = /^(?:\+?91|0)?[6-9]\d{9}$/;
+
+const HEADINGS = {
+  signin: { icon: "Lock", title: "Welcome back", text: "Sign in to continue to your account." },
+  signup: { icon: "UserPlus", title: "Create your account", text: "Sign up to track your enquiries and get faster support." },
+  business: { icon: "Building2", title: "Business register", text: "Register your business with your GST number to open a company account." },
+};
 
 export default function AdminLogin({ initialMode = "signin" }) {
   const { login, register } = useAdminAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectFrom =
-    location.state?.from && !["/login", "/signup", "/admin/login"].includes(location.state.from)
+    location.state?.from && !["/login", "/signup", "/business-register", "/admin/login"].includes(location.state.from)
       ? location.state.from
       : null;
 
-  const [mode, setMode] = useState(initialMode === "signup" ? "signup" : "signin");
+  const [mode, setMode] = useState(HEADINGS[initialMode] ? initialMode : "signin");
   const [signinForm, setSigninForm] = useState(initialSigninForm);
   const [signupForm, setSignupForm] = useState(initialSignupForm);
   const [remember, setRemember] = useState(true);
@@ -122,6 +132,8 @@ export default function AdminLogin({ initialMode = "signin" }) {
   }
 
   const isSignup = mode === "signup";
+  const isBusiness = mode === "business";
+  const heading = HEADINGS[mode];
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-ink-950 px-4 py-12 sm:px-6">
@@ -169,43 +181,45 @@ export default function AdminLogin({ initialMode = "signin" }) {
             >
               <span className="absolute inset-0 rounded-2xl bg-brand-500/20 blur-md animate-pulse" />
               <span className="relative flex h-16 w-16 items-center justify-center rounded-2xl border border-white/10 bg-white/5">
-                <Icon name={isSignup ? "UserPlus" : "Lock"} className="h-7 w-7 text-brand-300" />
+                <Icon name={heading.icon} className="h-7 w-7 text-brand-300" />
               </span>
             </motion.div>
             <h1 className="font-display text-2xl font-bold text-white sm:text-3xl">
-              {isSignup ? "Create your account" : "Welcome back"}
+              {heading.title}
             </h1>
             <p className="mt-2 max-w-sm text-sm leading-relaxed text-ink-300">
-              {isSignup
-                ? "Sign up to track your enquiries and get faster support."
-                : "Sign in to continue to your account."}
+              {heading.text}
             </p>
           </div>
 
-          {/* Sign in / Create account tabs */}
-          <div className="mx-auto mt-7 flex w-full max-w-xs rounded-full border border-white/10 bg-white/5 p-1">
-            <button
-              type="button"
-              onClick={() => switchMode("signin")}
-              className={`flex-1 rounded-full py-2 text-xs font-semibold transition-colors ${
-                !isSignup ? "bg-brand-600 text-white shadow" : "text-ink-300 hover:text-white"
-              }`}
-            >
-              Sign in
-            </button>
-            <button
-              type="button"
-              onClick={() => switchMode("signup")}
-              className={`flex-1 rounded-full py-2 text-xs font-semibold transition-colors ${
-                isSignup ? "bg-brand-600 text-white shadow" : "text-ink-300 hover:text-white"
-              }`}
-            >
-              Create account
-            </button>
-          </div>
+          {/* Sign in / Create account tabs (not on the business page) */}
+          {!isBusiness && (
+            <div className="mx-auto mt-7 flex w-full max-w-xs rounded-full border border-white/10 bg-white/5 p-1">
+              <button
+                type="button"
+                onClick={() => switchMode("signin")}
+                className={`flex-1 rounded-full py-2 text-xs font-semibold transition-colors ${
+                  !isSignup ? "bg-brand-600 text-white shadow" : "text-ink-300 hover:text-white"
+                }`}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode("signup")}
+                className={`flex-1 rounded-full py-2 text-xs font-semibold transition-colors ${
+                  isSignup ? "bg-brand-600 text-white shadow" : "text-ink-300 hover:text-white"
+                }`}
+              >
+                Create account
+              </button>
+            </div>
+          )}
 
           <AnimatePresence mode="wait" initial={false}>
-            {!isSignup ? (
+            {isBusiness ? (
+              <BusinessRegisterForm key="business" onRegistered={() => navigate("/account/company", { replace: true })} />
+            ) : !isSignup ? (
               <motion.form
                 key="signin"
                 initial={{ opacity: 0, x: -12 }}
@@ -382,9 +396,189 @@ export default function AdminLogin({ initialMode = "signin" }) {
               </motion.form>
             )}
           </AnimatePresence>
+
+          <p className="mt-6 border-t border-white/10 pt-5 text-center text-sm text-ink-300">
+            {isBusiness ? "Already have an account?" : "Buying for a business?"}{" "}
+            <Link
+              to={isBusiness ? "/login" : "/business-register"}
+              state={location.state}
+              className="focus-ring rounded font-semibold text-brand-300 underline-offset-4 transition-colors hover:text-white hover:underline"
+            >
+              {isBusiness ? "Sign in" : "Business register"}
+            </Link>
+          </p>
         </div>
       </motion.div>
     </div>
+  );
+}
+
+function BusinessRegisterForm({ onRegistered }) {
+  const { registerBusiness } = useAdminAuth();
+  const [form, setForm] = useState(initialBusinessForm);
+  const [errors, setErrors] = useState({});
+  const [showPassword, setShowPassword] = useState(false);
+  const [status, setStatus] = useState("idle"); // idle | submitting | error
+  const [errorMessage, setErrorMessage] = useState("");
+
+  function update(field, value) {
+    setForm((f) => ({ ...f, [field]: value }));
+    if (errors[field]) setErrors((e) => ({ ...e, [field]: undefined }));
+    if (status === "error") setStatus("idle");
+  }
+
+  function validate() {
+    const next = {};
+    if (form.businessName.trim().length < 2) next.businessName = "Enter the registered business name.";
+    if (!GSTIN_RE.test(form.gstin)) next.gstin = "Enter a valid 15-character GST number.";
+    if (!form.name.trim()) next.name = "Enter the contact person's name.";
+    if (!MOBILE_RE.test(form.phone.replace(/[\s().-]/g, ""))) next.phone = "Enter a valid 10-digit mobile number.";
+    if (!EMAIL_RE.test(form.email.trim())) next.email = "Enter a valid email address.";
+    if (form.password.length < 8 || !/[A-Za-z]/.test(form.password) || !/[0-9]/.test(form.password)) next.password = "At least 8 characters, with a letter and a number.";
+    if (form.confirmPassword !== form.password) next.confirmPassword = "Passwords don't match.";
+    setErrors(next);
+    return Object.keys(next).length === 0;
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    if (!validate()) return;
+    setStatus("submitting");
+    setErrorMessage("");
+    try {
+      await registerBusiness({
+        businessName: form.businessName.trim(),
+        gstin: form.gstin,
+        name: form.name.trim(),
+        phone: form.phone.trim(),
+        email: form.email.trim(),
+        password: form.password,
+      });
+      onRegistered();
+    } catch (err) {
+      const message = err?.message || "Could not register your business. Please try again.";
+      // The server names the field it rejected (e.g. a GST check digit), so mark that input.
+      if (err?.details?.field) {
+        setErrors({ [err.details.field]: message });
+        setStatus("idle");
+      } else {
+        setErrorMessage(message);
+        setStatus("error");
+      }
+    }
+  }
+
+  return (
+    <motion.form
+      initial={{ opacity: 0, x: 12 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: -12 }}
+      transition={{ duration: 0.25 }}
+      onSubmit={handleSubmit}
+      noValidate
+      className="mt-7 flex flex-col gap-4"
+    >
+      <TextField
+        id="business-name"
+        icon="Building2"
+        label="Business name"
+        placeholder="Registered business name"
+        value={form.businessName}
+        onChange={(v) => update("businessName", v)}
+        error={errors.businessName}
+        autoComplete="organization"
+      />
+
+      <TextField
+        id="business-gstin"
+        icon="FileText"
+        label="GST number"
+        placeholder="15-character GSTIN"
+        value={form.gstin}
+        onChange={(v) => update("gstin", v.replace(/\s/g, "").toUpperCase().slice(0, 15))}
+        error={errors.gstin}
+        autoComplete="off"
+      />
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <TextField
+          id="business-contact"
+          icon="User"
+          label="Contact person"
+          placeholder="Full name"
+          value={form.name}
+          onChange={(v) => update("name", v)}
+          error={errors.name}
+          autoComplete="name"
+        />
+        <TextField
+          id="business-phone"
+          icon="Phone"
+          label="Mobile number"
+          type="tel"
+          placeholder="+91 00000 00000"
+          value={form.phone}
+          onChange={(v) => update("phone", v)}
+          error={errors.phone}
+          autoComplete="tel"
+        />
+      </div>
+
+      <TextField
+        id="business-email"
+        icon="Mail"
+        label="Email ID"
+        type="email"
+        placeholder="you@company.com"
+        value={form.email}
+        onChange={(v) => update("email", v)}
+        error={errors.email}
+        autoComplete="email"
+      />
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <TextField
+          id="business-password"
+          icon="Lock"
+          label="Password"
+          type={showPassword ? "text" : "password"}
+          placeholder="8+ characters"
+          value={form.password}
+          onChange={(v) => update("password", v)}
+          error={errors.password}
+          autoComplete="new-password"
+          trailing={
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              className="focus-ring absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-ink-400 transition-colors hover:text-white"
+              aria-label={showPassword ? "Hide password" : "Show password"}
+            >
+              <Icon name={showPassword ? "EyeOff" : "Eye"} className="h-4 w-4" />
+            </button>
+          }
+        />
+        <TextField
+          id="business-confirm"
+          icon="Lock"
+          label="Confirm password"
+          type={showPassword ? "text" : "password"}
+          placeholder="Re-enter password"
+          value={form.confirmPassword}
+          onChange={(v) => update("confirmPassword", v)}
+          error={errors.confirmPassword}
+          autoComplete="new-password"
+        />
+      </div>
+
+      <ErrorBanner show={status === "error"} message={errorMessage} />
+
+      <SubmitButton submitting={status === "submitting"} idleLabel="Register business" busyLabel="Registering..." />
+
+      <p className="text-center text-xs leading-relaxed text-ink-400">
+        Our team reviews every business registration. You can sign in and use your account while it is being reviewed.
+      </p>
+    </motion.form>
   );
 }
 

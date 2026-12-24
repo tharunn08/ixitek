@@ -3,6 +3,7 @@ const { test, before, after } = require("node:test");
 const assert = require("node:assert");
 const { request, db, resetDb, buildApp, createUser, agentFor, createTestProduct, jobs } = require("./helpers.js");
 const inventory = require("../src/modules/inventory/inventoryService.js");
+const { validateGstin } = require("../src/modules/intl/gst.js");
 
 let server;
 let owner;
@@ -11,6 +12,8 @@ let buyer;
 let pid;
 let whId;
 const ADDRESS = { contactName: "Asha Buyer", companyName: "Test Networks", line1: "12 Test Road", city: "Pune", state: "MH", postalCode: "411001", countryCode: "IN", phone: "+91 90000 00000" };
+/** Completes a 14-character GSTIN stem with its check character. */
+const gstin = (stem) => stem + [..."0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"].find((c) => validateGstin(stem + c).valid);
 const idem = () => `ops-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 const level = async () => db.one("SELECT on_hand, reserved, incoming, damaged FROM inventory_levels WHERE product_id = :p AND warehouse_id = :w", { p: pid, w: whId });
 
@@ -226,6 +229,49 @@ test("company accounts: apply → approve with credit → purchase-order terms, 
   assert.equal((await ca.patch(`/api/account/company/members/${me.id}`).send({ role: "buyer" })).status, 409, "last admin protected");
   // The colleague sees the company's order.
   assert.equal((await col.get(`/api/shop/orders/${ord ? (await db.one("SELECT order_number FROM orders WHERE company_id = :c LIMIT 1", { c: cid })).order_number : ""}`)).status, 200);
+});
+
+test("business register: login + pending company in one step; GSTIN, mobile and duplicates checked; visible to staff", async () => {
+  const GST = gstin("29AAACA1234A1Z");
+  const good = { businessName: "Ganga Networks Pvt Ltd", gstin: ` ${GST.toLowerCase()} `, name: "Asha Rao", phone: "098765 43210", email: "Accounts@Ganga.test", password: "Passw0rd!" };
+  const post = (body) => request(server).post("/api/auth/register-business").send(body);
+
+  const wrongCheck = GST.replace(/.$/, (c) => (c === "0" ? "1" : "0"));
+  for (const [field, patch] of [
+    ["businessName", { businessName: " " }], ["gstin", { gstin: "" }], ["gstin", { gstin: "29AAACA1234A" }], ["gstin", { gstin: wrongCheck }],
+    ["name", { name: "" }], ["phone", { phone: "12345" }], ["phone", { phone: "+1 415 555 0100" }], ["email", { email: "nope" }], ["password", { password: "short" }],
+  ]) {
+    const bad = await post({ ...good, ...patch });
+    assert.equal(bad.status, 400, `${field}: ${JSON.stringify(bad.body)}`);
+    assert.equal(bad.body.details.field, field);
+  }
+
+  let r = await post(good);
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(r.body.user.role, "customer");
+  assert.equal(r.body.user.email, "accounts@ganga.test");
+  assert.equal(r.body.user.phone, "+919876543210");
+  assert.equal(r.body.user.companyRole, "admin");
+  const biz = await agentFor(server, { email: "accounts@ganga.test", password: "Passw0rd!" });
+  const mine = await biz.get("/api/account/company");
+  assert.equal(mine.body.company.legalName, "Ganga Networks Pvt Ltd");
+  assert.equal(mine.body.company.taxId, GST);
+  assert.equal(mine.body.company.status, "pending");
+  const listed = await owner.get("/api/admin/companies?status=pending&q=Ganga");
+  assert.deepEqual(listed.body.companies.map((c) => c.id), [r.body.user.companyId]);
+
+  // Same email, then same GSTIN with a new email: refused, and no half-created login is left behind.
+  r = await post({ ...good, gstin: gstin("27AAACA1234A1Z") });
+  assert.equal(r.status, 409);
+  assert.equal(r.body.details.field, "email");
+  r = await post({ ...good, email: "second@ganga.test" });
+  assert.equal(r.status, 409);
+  assert.equal(r.body.details.field, "gstin");
+  assert.equal(await db.one("SELECT id FROM users WHERE email = 'second@ganga.test'"), null);
+
+  // A rejected application does not block a corrected one.
+  assert.equal((await owner.patch(`/api/admin/companies/${mine.body.company.id}`).send({ status: "rejected", reason: "Test rejection" })).status, 200);
+  assert.equal((await post({ ...good, email: "second@ganga.test" })).status, 201);
 });
 
 test("support tickets: guest via token, staff reply, internal notes hidden", async () => {

@@ -114,6 +114,7 @@ before going live.
 | Method | Route | Auth | Purpose |
 |---|---|---|---|
 | POST | `/api/auth/register` | public | Create a customer account (Sign up) |
+| POST | `/api/auth/register-business` | public | Business register: customer login + pending company account (business name, GSTIN, contact, mobile, email) |
 | POST | `/api/auth/login` | public | Sign in — customer, staff or owner |
 | GET | `/api/auth/me` | Bearer token | Current signed-in user |
 | POST | `/api/enquiries` | public | Submit contact/enquiry or career form |
