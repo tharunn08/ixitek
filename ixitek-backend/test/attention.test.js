@@ -41,7 +41,7 @@ after(async () => {
 
 test("nothing waiting: every section is zero", async () => {
   const c = await counts();
-  assert.deepEqual(Object.keys(c).sort(), ["companies", "crm", "enquiries", "orders", "procurement", "quotes", "returns", "rfqs", "shipping", "tickets"]);
+  assert.deepEqual(Object.keys(c).sort(), ["companies", "crm", "enquiries", "orders", "procurement", "quotes", "returns", "rfqs", "shipping", "tickets", "universityEnrollments", "universityRetakes", "universityVideos"]);
   assert.ok(Object.values(c).every((n) => n === 0), JSON.stringify(c));
 });
 
@@ -137,7 +137,7 @@ test("companies, enquiries, tickets, CRM and procurement: lit until handled", as
 
 test("each role gets only its own sections; customers and visitors get nothing", async () => {
   const support = await agentFor(server, await createUser("support_manager"));
-  assert.deepEqual(Object.keys(await counts(support)).sort(), ["enquiries", "orders", "returns", "shipping", "tickets"]);
+  assert.deepEqual(Object.keys(await counts(support)).sort(), ["enquiries", "orders", "returns", "shipping", "tickets", "universityEnrollments", "universityRetakes"]);
   const inv = await agentFor(server, await createUser("inventory_manager"));
   assert.equal("orders" in (await counts(inv)), false);
   assert.equal((await buyer.get("/api/admin/attention")).status, 403);

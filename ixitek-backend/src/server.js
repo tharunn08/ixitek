@@ -24,6 +24,8 @@ async function start() {
   await seedOwner().catch((err) => log.error("[server] could not seed the owner account", { err }));
 
   jobs.start();
+  const university = require("./modules/university/maintenance.js");
+  university.start();
   require("./modules/intl/fxService.js").schedule();
   if (process.env.JOBS_ENABLED !== "false") {
     const scheduler = require("./core/scheduler.js");
@@ -43,6 +45,7 @@ async function start() {
   const shutdown = (signal) => {
     log.info(`[server] ${signal} received, shutting down gracefully`);
     jobs.stop();
+    university.stop();
     if (backupTimer) clearInterval(backupTimer);
     require("./core/scheduler.js").stopAll();
     server.close(async () => {

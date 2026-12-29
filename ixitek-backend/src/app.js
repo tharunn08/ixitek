@@ -34,8 +34,12 @@ const procurement = require("./modules/operations/procurement.js");
 const monitoringRoutes = require("./modules/monitoring/routes.js");
 const seo = require("./modules/seo/seo.js");
 const images = require("./modules/media/imageRoutes.js");
+const universityPublic = require("./modules/university/publicRoutes.js");
+const universityAdmin = require("./modules/university/adminRoutes.js");
 const compression = require("compression");
 require("./modules/notifications/handlers.js"); // event → email/document handlers (run in the job worker)
+require("./modules/university/notifications.js"); // University events → emails
+require("./modules/university/maintenance.js"); // registers the University background jobs
 require("./utils/restore.js"); // registers the backup.restore_test job
 
 const FRONTEND_DIST_PATH = process.env.FRONTEND_DIST_PATH
@@ -57,6 +61,9 @@ function buildApp() {
         useDefaults: true,
         directives: {
           "img-src": ["'self'", "data:", "blob:", "https:"],
+          // University lessons play through Media Source (blob: URLs) and a blob worker.
+          "media-src": ["'self'", "blob:"],
+          "worker-src": ["'self'", "blob:"],
           "script-src": ["'self'", "https://cdn.jsdelivr.net", "https://checkout.razorpay.com"],
           "connect-src": ["'self'", "https://api.emailjs.com", "https://api.razorpay.com", "https://lumberjack.razorpay.com"],
           "frame-src": ["'self'", "https://dunsregistered.dnb.com", "https://api.razorpay.com", "https://checkout.razorpay.com"],
@@ -121,6 +128,8 @@ function buildApp() {
   app.use("/api/admin/catalog", catalogAdmin);
   app.use("/api/admin/pricing", pricingRoutes);
   app.use("/api/admin/inventory", inventoryRoutes);
+  app.use("/api/university", universityPublic);
+  app.use("/api/admin/university", universityAdmin);
   app.use("/api/admin", adminRoutes);
   app.use("/api", (req, res, next) => next(notFound("API route not found.")));
   app.use(seo.router); // /robots.txt, /sitemap.xml

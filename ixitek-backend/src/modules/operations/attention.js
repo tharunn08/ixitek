@@ -33,6 +33,12 @@ const SECTIONS = {
     sql: `SELECT (SELECT COUNT(*) FROM purchase_orders WHERE status = 'draft')
                + (SELECT COUNT(*) FROM supplier_invoices WHERE status = 'unpaid' AND due_date <= CURRENT_DATE())`,
   },
+  universityRetakes: { perm: "university.students", sql: "SELECT COUNT(*) FROM uni_retake_requests WHERE status = 'pending'" },
+  universityEnrollments: { perm: "university.students", sql: "SELECT COUNT(*) FROM uni_enrollments WHERE status = 'pending'" },
+  universityVideos: {
+    perm: "university.content",
+    sql: "SELECT COUNT(*) FROM uni_videos v JOIN uni_video_versions c ON c.id = v.current_version_id WHERE v.deleted_at IS NULL AND v.status <> 'archived' AND (c.upload_status = 'failed' OR c.processing_status = 'failed')",
+  },
 };
 
 /** { orders: 3, companies: 0, … } — only the sections this user may open. */

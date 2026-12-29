@@ -6,7 +6,7 @@
 const fs = require("fs");
 const path = require("path");
 const express = require("express");
-const { query, queryText, one } = require("../../core/db.js");
+const { query, queryText, one, json } = require("../../core/db.js");
 const repo = require("../catalog/catalogRepo.js");
 const log = require("../../core/logger.js");
 
@@ -16,7 +16,7 @@ const siteUrl = (req) => (process.env.PUBLIC_SITE_URL || `${req.protocol}://${re
 const SITE_NAME = "Ixitek Solutions";
 const DEFAULT_DESC = "Ixitek Solutions — fiber optic connectivity, network test & measurement, and data centre infrastructure for enterprise networks.";
 
-const PRIVATE = ["/admin", "/api/", "/account", "/checkout", "/cart", "/order/", "/quote/", "/rfq/", "/support/tickets/", "/login", "/signup", "/business-register"];
+const PRIVATE = ["/admin", "/api/", "/account", "/checkout", "/cart", "/order/", "/quote/", "/rfq/", "/support/tickets/", "/login", "/signup", "/business-register", "/university/learn", "/university/preview", "/university/verify", "/university/register"];
 
 const router = express.Router();
 
@@ -30,10 +30,11 @@ router.get("/sitemap.xml", async (req, res, next) => {
   try {
     if (Date.now() - sitemapCache.at > 15 * 60 * 1000 || !sitemapCache.body) {
       const base = siteUrl(req);
-      const stat = ["/", "/catalog", "/solutions", "/services", "/resources", "/resources/shipping-and-duties", "/support", "/quick-order", "/rfq", "/company", "/partners", "/career", "/contact", "/products", "/sap", "/sap/training", "/sap/implementation", "/sap/support", "/sap/industries", "/sap/faq", "/sap/contact"];
+      const stat = ["/", "/catalog", "/solutions", "/services", "/resources", "/resources/shipping-and-duties", "/support", "/quick-order", "/rfq", "/company", "/partners", "/career", "/contact", "/products", "/sap", "/sap/training", "/sap/implementation", "/sap/support", "/sap/industries", "/sap/faq", "/sap/contact", "/university"];
       const cats = await query("SELECT slug, updated_at FROM categories WHERE status = 'active' AND deleted_at IS NULL");
       // queryText: a list for IN (?) is only expanded by the text protocol.
       const prods = await queryText("SELECT slug, updated_at FROM products WHERE deleted_at IS NULL AND status IN (?) ORDER BY id LIMIT 45000", [repo.PUBLIC_STATUSES]);
+      const uni = await query("SELECT slug, updated_at FROM uni_courses WHERE status = 'published'");
       const url = (loc, lastmod, pri) => `<url><loc>${xml(base + loc)}</loc>${lastmod ? `<lastmod>${new Date(lastmod).toISOString().slice(0, 10)}</lastmod>` : ""}${pri ? `<priority>${pri}</priority>` : ""}</url>`;
       sitemapCache = {
         at: Date.now(),
@@ -41,6 +42,7 @@ router.get("/sitemap.xml", async (req, res, next) => {
           ...stat.map((p) => url(p, null, p === "/" ? "1.0" : "0.6")),
           ...cats.map((c) => url(`/catalog/${c.slug}`, c.updated_at, "0.7")),
           ...prods.map((p) => url(`/product/${p.slug}`, p.updated_at, "0.8")),
+          ...uni.map((c) => url(`/university/courses/${c.slug}`, c.updated_at, "0.7")),
         ].join("\n")}\n</urlset>\n`,
       };
     }
@@ -95,9 +97,19 @@ async function metaFor(req) {
     const c = await repo.categoryBySlug(decodeURIComponent(match[1]));
     if (!c) return { ...m, status: 404, noindex: true };
     m = { ...m, title: c.seoTitle || `${c.name} | ${SITE_NAME}`, description: c.seoDescription || c.shortDescription || m.description, jsonld: [org, breadcrumbLd([{ name: "Products", url: `${base}/catalog` }, ...c.breadcrumbs.map((b) => ({ name: b.name, url: `${base}/catalog/${b.slug}` }))])] };
+  } else if ((match = /^\/university\/courses\/([^/]+)\/?$/.exec(p))) {
+    const c = await one("SELECT v.snapshot_json FROM uni_courses c JOIN uni_versions v ON v.id = c.published_version_id WHERE c.slug = :s AND c.status = 'published'", { s: decodeURIComponent(match[1]).slice(0, 160) });
+    if (!c) return { ...m, status: 404, title: `Course not found | ${SITE_NAME}`, noindex: true };
+    const course = json(c.snapshot_json, {});
+    const description = course.summary || String(course.description || "").replace(/\s+/g, " ").slice(0, 160) || m.description;
+    m = {
+      ...m, title: `${course.title} | Ixitek University`, description, image: course.bannerFileId || course.thumbFileId ? `${base}/api/university/images/${course.bannerFileId || course.thumbFileId}` : null,
+      jsonld: [org, { "@context": "https://schema.org", "@type": "Course", name: course.title, description, url: canonical, provider: { "@type": "Organization", name: SITE_NAME, url: base } }, breadcrumbLd([{ name: "Ixitek University", url: `${base}/university` }, { name: course.title, url: canonical }])],
+    };
   } else {
-    const titles = { "/catalog": "Product catalog", "/solutions": "Solutions", "/services": "Services", "/resources": "Resources", "/resources/shipping-and-duties": "Shipping, duties & taxes", "/support": "Help & support", "/quick-order": "Quick order & BOM upload", "/rfq": "Request a quotation", "/company": "Company", "/partners": "Partners", "/career": "Careers", "/contact": "Contact us", "/compare": "Compare products", "/track-order": "Track your order" };
+    const titles = { "/catalog": "Product catalog", "/solutions": "Solutions", "/services": "Services", "/resources": "Resources", "/resources/shipping-and-duties": "Shipping, duties & taxes", "/support": "Help & support", "/quick-order": "Quick order & BOM upload", "/rfq": "Request a quotation", "/company": "Company", "/partners": "Partners", "/career": "Careers", "/contact": "Contact us", "/compare": "Compare products", "/track-order": "Track your order", "/university": "Ixitek University" };
     if (titles[p]) m.title = `${titles[p]} | ${SITE_NAME}`;
+    if (p === "/university") m.description = "Ixitek University: online courses on fiber optics and network infrastructure with video lessons, lesson exams and a verifiable certificate.";
   }
   return m;
 }
@@ -152,4 +164,3 @@ function spaHandler(distPath) {
 }
 
 module.exports = { router, spaHandler, metaFor, render };
-void one;

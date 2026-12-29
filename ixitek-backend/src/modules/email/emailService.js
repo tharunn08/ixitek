@@ -91,7 +91,7 @@ async function deliver(msg, attachments) {
 
 /**
  * Queue a templated email. `key` makes it idempotent (same key → same message, sent once).
- * attachments: [{ kind: 'invoice', number } | { kind: 'quote', quoteId, version }]
+ * attachments: [{ kind: 'invoice', number } | { kind: 'quote', quoteId, version } | { kind: 'certificate', id }]
  */
 async function queue(template, to, data, { key, related = null, attachments = [], cc = null, createdBy = null, conn = null } = {}) {
   const email = String(to || "").trim().toLowerCase();
@@ -122,6 +122,10 @@ async function buildAttachments(list) {
     } else if (a.kind === "quote") {
       const q = await one("SELECT quote_number FROM quotes WHERE id = :id", { id: a.quoteId });
       out.push({ filename: `${q.quote_number}-V${a.version}.pdf`, content: await inv.renderQuotePdf(a.quoteId, a.version), contentType: "application/pdf" });
+    } else if (a.kind === "certificate") {
+      const certificates = require("../university/learning/certificates.js");
+      const c = await certificates.byId(a.id);
+      out.push({ filename: `${c.certificateNo}.pdf`, content: await certificates.pdf(c), contentType: "application/pdf" });
     }
   }
   return out;

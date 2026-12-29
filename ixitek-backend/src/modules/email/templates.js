@@ -101,6 +101,27 @@ const T = {
     const pairs = [["Type", enquiry.type], ["Name", enquiry.name], ["Email", enquiry.email], ["Phone", enquiry.phone], ["Company", enquiry.company], ["Interest", enquiry.category], ...(enquiry.product ? [["Product", enquiry.product.name], ["Part number", enquiry.product.partNumber || "Not assigned yet"], ...enquiry.product.specs.map((s) => [s.label, s.value])] : [])];
     return { subject: `New ${enquiry.type} enquiry — ${enquiry.name}`, html: layout("New website enquiry", kv(pairs) + p(enquiry.message)), text: `${kvText(pairs)}\n\n${enquiry.message}` };
   },
+  university_enrolled({ name, course, slug }) {
+    const url = `${site()}/university/learn/${encodeURIComponent(slug)}`;
+    return { subject: `You are enrolled: ${course}`, html: layout(`Welcome, ${name}`, p(`You are enrolled in “${course}”. Watch each lesson, pass its exam, and the next lesson opens. Your place is saved, so you can continue on any device.`), { cta: { label: "Start learning", url } }), text: `Welcome, ${name}.\nYou are enrolled in “${course}”.\n${url}` };
+  },
+  university_enrollment_requested_internal({ name, email, mobile, course }) {
+    const pairs = [["Learner", name], ["Email", email], ["Mobile", mobile], ["Course", course]];
+    return { subject: `Paid course enrolment to activate: ${name}`, html: layout("Enrolment waiting for activation", kv(pairs) + p("Activate it in the admin panel once the payment is confirmed."), { cta: { label: "Open enrolments", url: `${site()}/admin/university/enrollments?status=pending` } }), text: kvText(pairs) };
+  },
+  university_retake_requested_internal({ name, email, course, lesson, score, pass, note }) {
+    const pairs = [["Learner", `${name} <${email}>`], ["Course", course], ["Lesson", lesson], ["Score", `${score}% (pass mark ${pass}%)`], ["Note", note]];
+    return { subject: `Retake request: ${name}, ${lesson}`, html: layout("New retake request", kv(pairs), { cta: { label: "Decide", url: `${site()}/admin/university/retakes` } }), text: kvText(pairs) };
+  },
+  university_retake_decided({ name, course, lesson, slug, lessonId, approved, remarks }) {
+    const url = `${site()}/university/learn/${encodeURIComponent(slug)}/${encodeURIComponent(lessonId)}`;
+    const title = approved ? "Your retake is approved" : "Your retake request was not approved";
+    const t = approved ? `Hello ${name}, you can sit the exam of “${lesson}” (${course}) again. The approval is for one attempt.` : `Hello ${name}, your request to sit the exam of “${lesson}” (${course}) again was not approved.`;
+    return { subject: `${title}: ${lesson}`, html: layout(title, p(t) + (remarks ? p(`Remarks: ${remarks}`) : ""), { cta: { label: "Open the lesson", url } }), text: `${t}\n${remarks ? `Remarks: ${remarks}\n` : ""}${url}` };
+  },
+  university_certificate({ name, course, certificateNo, verifyUrl }) {
+    return { subject: `Your certificate: ${course}`, html: layout(`Congratulations, ${name}`, p(`You completed “${course}”. Your certificate is attached.`) + kv([["Certificate number", certificateNo]]) + p("Anyone can check it with the number or the QR code."), { cta: { label: "View certificate", url: verifyUrl } }), text: `Congratulations, ${name}. You completed “${course}”.\nCertificate number: ${certificateNo}\n${verifyUrl}` };
+  },
   generic({ subject, title, message, cta }) {
     return { subject, html: layout(title || subject, p(message), { cta }), text: `${message}${cta ? `\n${cta.url}` : ""}` };
   },
