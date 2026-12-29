@@ -7,6 +7,7 @@ const { ah, notFound } = require("../../core/errors.js");
 const { requireAuth, optionalAuth, issueSession } = require("../../middleware/auth.js");
 const { permissionsFor, can } = require("../../core/rbac.js");
 const { one } = require("../../core/db.js");
+const storage = require("../../core/storage.js");
 const files = require("./content/files.js");
 const views = require("./learning/views.js");
 const students = require("./learning/students.js");
@@ -58,6 +59,11 @@ router.post("/courses/:slug/enroll", ah(async (req, res) => res.status(201).json
 
 router.get("/learn/:slug", ah(async (req, res) => res.json({ course: await views.learnerCourse(req.user, req.params.slug) })));
 router.post("/lessons/:id/open", ah(async (req, res) => res.json({ lesson: await views.lessonView(req.user, req.params.id) })));
+router.get("/lessons/:id/poster", ah(async (req, res, next) => {
+  const key = await views.posterKey(req.user, req.params.id);
+  res.set({ "Content-Type": key.endsWith(".webp") ? "image/webp" : key.endsWith(".png") ? "image/png" : "image/jpeg", "Cache-Control": "private, max-age=300" });
+  storage.driver().stream(key).on("error", next).pipe(res);
+}));
 router.get("/lessons/:id/resources/:rid", ah(async (req, res, next) => {
   const f = await files.find(await views.resourceFile(req.user, req.params.id, req.params.rid));
   if (!f) throw notFound("Download not found.");

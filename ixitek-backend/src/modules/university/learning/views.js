@@ -1,6 +1,6 @@
 // views.js — what learners (and admin previews) receive. Learner views are
 // built from published snapshots only and never contain an answer key.
-const { query, one, tx } = require("../../../core/db.js");
+const { query, one, tx, json } = require("../../../core/db.js");
 const { notFound, conflict } = require("../../../core/errors.js");
 const versions = require("../content/versions.js");
 const publishing = require("../content/publishing.js");
@@ -108,10 +108,18 @@ async function lessonView(user, lessonId) {
   const mod = a.eff.modules.find((m) => m.lessons.some((x) => x.id === l.id));
   const next = a.seq[i + 1];
   return {
-    ...lessonItem(a.seq[i]), module: mod.title, description: l.description, completionRule: l.completionRule, watchPercent: l.watchPercent, hasVideo: Boolean(l.video), positionMs: a.row ? Number(a.row.position_ms) : 0,
+    ...lessonItem(a.seq[i]), module: mod.title, description: l.description, completionRule: l.completionRule, watchPercent: l.watchPercent, hasVideo: Boolean(l.video), poster: l.video ? `/api/university/lessons/${l.id}/poster` : null, positionMs: a.row && l.video ? progress.resumeAt({ position: Number(a.row.position_ms), ranges: json(a.row.watched_json, []), duration: l.video.durationMs, done: Boolean(a.row.video_completed_at) }) : 0,
     resources: (l.resources || []).map((r) => ({ id: r.id, title: r.title, name: r.name, bytes: r.bytes })), exam: await exams.stateFor(a),
     previous: i > 0 ? { id: a.seq[i - 1].lesson.id, title: a.seq[i - 1].lesson.title } : null, next: next ? { id: next.lesson.id, title: next.lesson.title, unlocked: next.unlocked } : null, courseCompleted: a.enrollment.status === "completed",
   };
+}
+/** Storage key of the lesson's preview picture (only for a lesson the learner may open). */
+async function posterKey(user, lessonId) {
+  const a = await progress.access(user, lessonId);
+  const v = a.lesson.video && (await one("SELECT custom_thumb_key, auto_thumb_key FROM uni_video_versions WHERE id = :id AND files_removed_at IS NULL", { id: a.lesson.video.videoVersionId }));
+  const key = v && (v.custom_thumb_key || v.auto_thumb_key);
+  if (!key) throw notFound("No picture.");
+  return key;
 }
 async function resourceFile(user, lessonId, resourceId) {
   const a = await progress.access(user, lessonId);
@@ -178,7 +186,7 @@ async function previewLesson(lessonId) {
   const snap = await publishing.examSnapshot(e);
   const near = (y) => (y ? { id: y.id, title: y.title, unlocked: true } : null);
   return {
-    id: x.id, courseId: String(m.course_id), title: x.title, module: m.title, description: x.description, durationMs: x.video ? x.video.durationMs : null, hasVideo: Boolean(x.video), hasExam: x.completionRule === "video_and_exam", completionRule: x.completionRule, watchPercent: x.watchPercent, unlocked: true, completed: false, watchedPercent: 0, videoCompleted: false, positionMs: 0, bestScore: null,
+    id: x.id, courseId: String(m.course_id), title: x.title, module: m.title, description: x.description, durationMs: x.video ? x.video.durationMs : null, hasVideo: Boolean(x.video), poster: x.video ? `/api/admin/university/videos/${x.videoId}/thumb?version=${x.video.videoVersionId}` : null, hasExam: x.completionRule === "video_and_exam", completionRule: x.completionRule, watchPercent: x.watchPercent, unlocked: true, completed: false, watchedPercent: 0, videoCompleted: false, positionMs: 0, bestScore: null,
     resources: x.resources.map((r) => ({ id: r.id, title: r.title, name: r.name, bytes: r.bytes })),
     exam: x.completionRule === "video_and_exam" ? { state: snap.questions.length ? "available" : "empty", version: null, questions: Math.min(snap.questionCount || snap.questions.length, snap.questions.length), durationMinutes: snap.durationMinutes, passPercent: snap.passPercent, bestScore: null, attempts: [], retake: null } : null,
     previous: near(w.lessons[i - 1]), next: near(w.lessons[i + 1]), courseCompleted: false,
@@ -208,4 +216,4 @@ async function previewExam(lessonId, body) {
   return { attempt: { id: "preview", attemptNo: 1, status: "submitted", score: g.score, correct: g.correct, total: g.total, passPercent: snap.passPercent, passed: g.passed }, review: exams.reviewJson(snap, paper, answers), courseCompleted: false, certificateNo: null };
 }
 
-module.exports = { catalogue, me, coursePage, learnerCourse, lessonView, resourceFile, isPublicImage, previewCourse, previewLesson, previewPlayback, previewExam, previewFile };
+module.exports = { catalogue, me, coursePage, learnerCourse, lessonView, posterKey, resourceFile, isPublicImage, previewCourse, previewLesson, previewPlayback, previewExam, previewFile };

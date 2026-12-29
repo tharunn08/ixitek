@@ -415,6 +415,11 @@ test("watched time is validated: seeking, forged reports and skipping do not cou
   assert.equal(end.last.videoCompleted, true);
   assert.equal(end.last.justCompleted, true);
   assert.equal(ok(await a.post(`${U}/lessons/${S.l1}/open`)).lesson.exam.state, "available");
+  // Reaching the end by skipping continues at the first part still missing.
+  const { resumeAt } = require("../src/modules/university/learning/progress.js");
+  assert.equal(resumeAt({ position: 20000, ranges: [[0, 6000], [14000, 20000]], duration: 20000, done: false }), 6000);
+  assert.equal(resumeAt({ position: 20000, ranges: [[0, 20000]], duration: 20000, done: true }), 0);
+  assert.equal(resumeAt({ position: 9000, ranges: [[0, 9000]], duration: 20000, done: false }), 9000);
 });
 
 test("one device at a time: the newest wins and the older one stops", async () => {
@@ -819,4 +824,21 @@ test("SEO: the course page has its own metadata, learner pages are not indexed",
   assert.equal((await meta("/university/courses/nope")).status, 404);
   assert.equal((await meta("/university/learn/fiber-optics-test")).noindex, true);
   assert.match((await request(server).get("/sitemap.xml")).text, /\/university\/courses\/fiber-optics-test</);
+});
+
+test("video keys stay readable when MEDIA_KEY_SECRET is added later", () => {
+  const keys = require("../src/modules/university/media/keys.js");
+  const before = process.env.MEDIA_KEY_SECRET;
+  try {
+    delete process.env.MEDIA_KEY_SECRET;
+    const old = keys.seal(Buffer.from("0123456789abcdef"));
+    process.env.MEDIA_KEY_SECRET = "a-separate-secret-for-video-keys-0001";
+    assert.equal(keys.open(old).toString(), "0123456789abcdef");
+    const fresh = keys.seal(Buffer.from("fedcba9876543210"));
+    assert.notEqual(fresh.kid, old.kid);
+    process.env.MEDIA_KEY_SECRET = "another-secret-that-never-sealed-it-02";
+    assert.throws(() => keys.open(fresh), /different MEDIA_KEY_SECRET/);
+  } finally {
+    if (before === undefined) delete process.env.MEDIA_KEY_SECRET; else process.env.MEDIA_KEY_SECRET = before;
+  }
 });

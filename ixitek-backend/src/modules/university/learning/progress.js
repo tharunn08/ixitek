@@ -36,6 +36,17 @@ function intersect(a, b) {
 const total = (ranges) => ranges.reduce((n, [a, b]) => n + b - a, 0);
 const percentOf = (ranges, durationMs) => Math.min(100, Math.round((total(ranges) / Math.max(1, durationMs)) * 10000) / 100);
 
+/**
+ * Where playback continues: the last valid position. Someone who reached the
+ * end but skipped parts continues at the first part still missing.
+ */
+function resumeAt({ position, ranges, duration, done }) {
+  if (position < duration - 3000) return Math.max(0, position);
+  if (done) return 0;
+  const first = merge(ranges)[0];
+  return first && first[0] <= 1000 && first[1] < duration - 3000 ? first[1] : 0;
+}
+
 // ── The course as this learner has it ──
 /** Pinned course version, minus anything that is no longer published. */
 async function effective(courseVersionId, conn = null) {
@@ -162,11 +173,14 @@ async function startPlayback(user, lessonId, req) {
       if (o.ip !== (req.ip || null) || o.user_agent !== ua) await flag({ userId: user.id, sessionId: o.id, lessonId: a.lesson.id, kind: "second_device", details: { previousIp: o.ip, newIp: req.ip || null, previousDevice: o.user_agent, newDevice: ua }, ip: req.ip }, conn);
     }
     await query("INSERT INTO uni_playback_sessions (id, user_id, enrollment_id, lesson_id, video_version_id, ip, user_agent) VALUES (:id, :u, :e, :l, :v, :ip, :ua)", { id: sid, u: user.id, e: a.enrollment.id, l: a.lesson.id, v: file.id, ip: req.ip || null, ua }, conn);
-    return { a, duration, position, percent: Number(r.watched_percent), done: Boolean(r.video_completed_at) };
+    return { a, duration, position, ranges, percent: Number(r.watched_percent), done: Boolean(r.video_completed_at) };
   });
-  const token = keys.streamToken(sid, user.id);
+  // Players without Media Source (older iPhones) cannot renew the link while
+  // playing, so theirs lasts for the lesson. It still needs the open session.
+  const ttl = req.body && req.body.native ? Math.min(6 * 3600e3, out.duration * 2 + 30 * 60e3) : undefined;
+  const token = keys.streamToken(sid, user.id, ttl);
   return {
-    sessionId: sid, token, src: STREAM(token), durationMs: out.duration, positionMs: out.position >= out.duration - 3000 ? 0 : out.position, watchedPercent: out.percent, videoCompleted: out.done, watchPercent: out.a.lesson.watchPercent,
+    sessionId: sid, token, src: STREAM(token), watched: out.ranges, durationMs: out.duration, positionMs: resumeAt(out), watchedPercent: out.percent, videoCompleted: out.done, watchPercent: out.a.lesson.watchPercent,
     captions: captionList(out.a.lesson.video), watermark: { name: out.a.student.name, email: out.a.student.email }, maxRate, heartbeatSeconds: HEARTBEAT_SECONDS,
   };
 }
@@ -177,7 +191,7 @@ async function startPreview(user, videoVersionId, captions, req) {
   const sid = crypto.randomUUID();
   await query("INSERT INTO uni_playback_sessions (id, user_id, video_version_id, ip, user_agent) VALUES (:id, :u, :v, :ip, :ua)", { id: sid, u: user.id, v: file.id, ip: req.ip || null, ua: String(req.get("user-agent") || "").slice(0, 300) });
   const token = keys.streamToken(sid, user.id);
-  return { sessionId: sid, token, src: STREAM(token), durationMs: Number(file.duration_ms), positionMs: 0, watchedPercent: 0, videoCompleted: false, watchPercent: 0, captions, watermark: { name: user.name, email: user.email }, maxRate: 2, heartbeatSeconds: HEARTBEAT_SECONDS, preview: true };
+  return { sessionId: sid, token, src: STREAM(token), durationMs: Number(file.duration_ms), watched: [], positionMs: 0, watchedPercent: 0, videoCompleted: false, watchPercent: 0, captions, watermark: { name: user.name, email: user.email }, maxRate: 2, heartbeatSeconds: HEARTBEAT_SECONDS, preview: true };
 }
 
 const ENDED = {
@@ -264,7 +278,7 @@ async function heartbeat(user, sessionId, body, req) {
       await events.add(conn, { studentId: enr.student_id, enrollmentId: enr.id, courseId: enr.course_id, lessonId: s.lesson_id, type: "video_completed", data: { watchedPercent: percent } });
       if (lesson.completionRule === "video_only") await completeLesson(conn, enr, s.lesson_id);
     }
-    return { watchedPercent: percent, videoCompleted: nowDone || Boolean(r.video_completed_at), justCompleted: nowDone, acceptedMs: ok, userLesson: s.lesson_id };
+    return { watchedPercent: percent, videoCompleted: nowDone || Boolean(r.video_completed_at), justCompleted: nowDone, watched, acceptedMs: ok, userLesson: s.lesson_id };
   });
   for (const f of flags) await flag({ userId: user.id, sessionId, lessonId: result.userLesson, ...f, ip: req.ip });
   delete result.userLesson;
@@ -303,5 +317,5 @@ async function recalculate(conn, enrollmentId) {
 
 module.exports = {
   effective, access, studentOf, assertEnrollment, sequence, ensureRow, openLesson, startPlayback, startPreview, heartbeat, endPlayback, endAll, completeLesson, recalculate, flag, captionList,
-  merge, intersect, total, percentOf, SESSION_TIMEOUT_SECONDS,
+  merge, intersect, total, percentOf, resumeAt, SESSION_TIMEOUT_SECONDS,
 };
