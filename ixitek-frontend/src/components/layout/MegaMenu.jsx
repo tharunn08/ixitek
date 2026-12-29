@@ -4,6 +4,7 @@ import { Icon } from "../../lib/icons.jsx";
 import { useEffect, useState } from "react";
 import { categories, getFamiliesForCategory } from "../../data/products.js";
 import { getMenu } from "../../lib/catalogApi.js";
+import { usePreview } from "../../lib/previewMode.js";
 
 // The "Fiber Optics" column is the live, database-driven online catalog
 // (Fiber Optic Cables + its sub-categories with product counts, then
@@ -12,9 +13,10 @@ import { getMenu } from "../../lib/catalogApi.js";
 // unreachable, the old static column is shown as a fallback.
 function useCatalogMenu() {
   const [menu, setMenu] = useState(null);
+  const preview = usePreview();
   useEffect(() => {
     getMenu().then(setMenu).catch(() => setMenu(null));
-  }, []);
+  }, [preview]);
   return menu?.categories?.length ? menu.categories : null;
 }
 

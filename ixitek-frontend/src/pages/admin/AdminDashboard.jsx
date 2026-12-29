@@ -58,7 +58,7 @@ function timeAgo(ts) {
 }
 
 function exportToCsv(records) {
-  const headers = ["Type", "Name", "Company", "Email", "Phone", "Category", "Message", "Status", "Submitted"];
+  const headers = ["Type", "Name", "Company", "Email", "Phone", "Category", "Product", "Part number", "Message", "Status", "Submitted"];
   const rows = records.map((r) => [
     r.type,
     r.name,
@@ -66,6 +66,8 @@ function exportToCsv(records) {
     r.email,
     r.phone || "",
     r.category || "",
+    r.product?.name || "",
+    r.product?.partNumber || "",
     (r.message || "").replace(/\n/g, " "),
     r.status,
     new Date(r.createdAt).toISOString(),
@@ -135,7 +137,7 @@ export default function AdminDashboard() {
       if (typeFilter !== "all" && r.type !== typeFilter) return false;
       if (statusFilter !== "all" && r.status !== statusFilter) return false;
       if (!q) return true;
-      return [r.name, r.company, r.email, r.phone, r.category, r.message]
+      return [r.name, r.company, r.email, r.phone, r.category, r.product?.name, r.product?.partNumber, r.message]
         .filter(Boolean)
         .some((field) => field.toLowerCase().includes(q));
     });
@@ -391,7 +393,7 @@ export default function AdminDashboard() {
                               {record.email} {record.company ? `· ${record.company}` : ""}
                             </p>
                           </div>
-                          <p className="hidden max-w-xs flex-1 truncate text-xs text-ink-400 md:block">{record.message}</p>
+                          <p className="hidden max-w-xs flex-1 truncate text-xs text-ink-400 md:block">{record.product ? record.product.name : record.message}</p>
                           <span className="shrink-0 text-xs text-ink-400">{timeAgo(record.createdAt)}</span>
                           <Icon name="ChevronRight" className="h-4 w-4 shrink-0 text-ink-300" />
                         </button>

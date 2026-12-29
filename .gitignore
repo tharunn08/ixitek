@@ -28,3 +28,6 @@ npm-debug.log*
 *.xlsx
 *.xls
 ixitek-backend/test/fixtures/
+
+# Draft transceiver data: uploaded in the admin panel, never committed.
+*transceiver*.csv

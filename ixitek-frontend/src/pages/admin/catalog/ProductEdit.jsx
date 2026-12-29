@@ -7,6 +7,7 @@ import { apiFetch } from "../../../lib/api.js";
 import { useAdminAuth } from "../../../context/AdminAuthContext.jsx";
 import { PageHeader, Card, Btn, Pill, Field, inputCls, ErrorBanner, Notice, Table, useApi, usd, dt, num } from "../../../components/admin/kit/index.jsx";
 import StockPanel from "../inventory/StockPanel.jsx";
+import { ConfirmationsCard } from "./Transceivers.jsx";
 
 const STATUSES = ["draft", "review", "active", "coming_soon", "discontinued", "end_of_sale", "end_of_life", "archived"];
 
@@ -51,11 +52,11 @@ export default function ProductEdit() {
     <div className="flex flex-col gap-5">
       <Link to="/admin/catalog/products" className="text-xs font-semibold text-brand-700 hover:underline">← All products</Link>
       <PageHeader
-        title={<span className="font-mono">{p.sku}</span>}
+        title={p.partNumberPending ? p.name : <span className="font-mono">{p.sku}</span>}
         subtitle={`${p.category.name} › ${p.family?.name || "—"} · source ${p.sourceRef || "manual"} · updated ${dt(p.updatedAt)}`}
         actions={
           <>
-            <a href={`/product/${p.slug}`} target="_blank" rel="noreferrer"><Btn icon="ExternalLink">View on site</Btn></a>
+            <a href={`/product/${p.slug}${["draft", "review"].includes(p.status) ? "?preview=1" : ""}`} target="_blank" rel="noreferrer"><Btn icon="ExternalLink">{["draft", "review"].includes(p.status) ? "Preview" : "View on site"}</Btn></a>
             {can("catalog.write") && <Btn variant="primary" icon={saving ? "Loader2" : "Save"} disabled={saving} onClick={save}>Save changes</Btn>}
           </>
         }
@@ -68,7 +69,7 @@ export default function ProductEdit() {
           <Card title="Product information">
             <fieldset disabled={!can("catalog.write")} className="grid gap-3 sm:grid-cols-2">
               <Field label="Product name" className="sm:col-span-2"><input className={inputCls} {...f("name")} /></Field>
-              <Field label="SKU / part number" hint="SKUs are immutable here to protect orders and integrations."><input className={`${inputCls} font-mono`} value={p.sku} disabled /></Field>
+              <Field label="SKU / part number" hint="SKUs are immutable here to protect orders and integrations."><input className={`${inputCls} font-mono`} value={p.partNumberPending ? "Not assigned" : p.sku} disabled /></Field>
               <Field label="Lifecycle status">
                 <select className={inputCls} {...f("status")}>
                   {STATUSES.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
@@ -124,6 +125,7 @@ export default function ProductEdit() {
         </div>
 
         <div className="flex flex-col gap-5">
+          <ConfirmationsCard product={p} onChange={res.reload} />
           <PricingPanel product={p} canSeeCosts={res.data.canSeeCosts} onChange={res.reload} />
           <StockPanel productId={p.id} />
         </div>

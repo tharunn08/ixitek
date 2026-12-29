@@ -30,9 +30,10 @@ async function createRfq(req, body, { source = "web", fileIds = [] } = {}) {
   for (const it of items) {
     const qty = Math.floor(Number(it.qty));
     if (!(qty >= 1) || qty > 1e7) throw badRequest("Each line needs a whole quantity of at least 1.");
+    // Unpublished products are not matched: their names are not public yet.
     let product = null;
-    if (it.productId) product = await one("SELECT id, sku, name FROM products WHERE id = :id AND deleted_at IS NULL", { id: it.productId });
-    else if (it.sku) product = await one("SELECT id, sku, name FROM products WHERE sku = :s AND deleted_at IS NULL", { s: s(it.sku, 100) });
+    if (it.productId) product = await one("SELECT id, sku, name FROM products WHERE id = :id AND deleted_at IS NULL AND status NOT IN ('draft','review')", { id: it.productId });
+    else if (it.sku) product = await one("SELECT id, sku, name FROM products WHERE sku = :s AND deleted_at IS NULL AND status NOT IN ('draft','review')", { s: s(it.sku, 100) });
     if (!product && !s(it.sku, 100) && !s(it.description, 500)) throw badRequest("Each line needs a product, part number or description.");
     let target = null;
     if (it.targetPrice !== undefined && it.targetPrice !== null && it.targetPrice !== "") {

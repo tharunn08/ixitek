@@ -18,6 +18,7 @@ const enquiryRoutes = require("./routes/enquiries.js");
 const adminRoutes = require("./routes/admin.js");
 const catalogPublic = require("./modules/catalog/publicRoutes.js");
 const catalogAdmin = require("./modules/catalog/adminRoutes.js");
+const transceiverRoutes = require("./modules/catalog/transceivers/routes.js");
 const importRoutes = require("./modules/import/routes.js");
 const pricingRoutes = require("./modules/pricing/routes.js");
 const inventoryRoutes = require("./modules/inventory/routes.js");
@@ -115,6 +116,8 @@ function buildApp() {
   app.use("/api/admin/procurement", procurement.router);
   app.use("/api/admin/monitoring", monitoringRoutes);
   app.use("/api/admin/catalog/imports", importRoutes);
+  app.use("/api/admin/catalog/preview", catalogPublic.previewRouter);
+  app.use("/api/admin/catalog/transceivers", transceiverRoutes);
   app.use("/api/admin/catalog", catalogAdmin);
   app.use("/api/admin/pricing", pricingRoutes);
   app.use("/api/admin/inventory", inventoryRoutes);

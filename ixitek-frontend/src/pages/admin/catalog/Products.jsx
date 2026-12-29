@@ -52,7 +52,7 @@ export default function Products() {
         rows={list.data?.items}
         onRowClick={(r) => navigate(`/admin/catalog/products/${r.id}`)}
         columns={[
-          { key: "sku", label: "SKU", render: (r) => <span className="font-mono text-xs font-semibold text-ink-900">{r.sku}</span> },
+          { key: "sku", label: "SKU", render: (r) => (r.partNumberPending ? <Pill tone="amber">part no. TBC</Pill> : <span className="font-mono text-xs font-semibold text-ink-900">{r.sku}</span>) },
           { key: "name", label: "Name", render: (r) => <span className="line-clamp-2 max-w-sm text-ink-700">{r.name}</span> },
           { key: "cat", label: "Category › Family", render: (r) => <span className="text-xs text-ink-500">{r.category} › {r.family || "—"}</span> },
           ...(costs

@@ -14,6 +14,8 @@ import { useCart } from "../../context/CartContext.jsx";
 import { useAdminAuth } from "../../context/AdminAuthContext.jsx";
 import { apiFetch } from "../../lib/api.js";
 import { useLocale } from "../../context/LocaleContext.jsx";
+import { usePreview } from "../../lib/previewMode.js";
+import TransceiverDetail from "../../components/catalog/transceivers/TransceiverDetail.jsx";
 
 const AXIS_LABEL = { length_label: "Length", color: "Colour", polish: "Polish", fiber_count: "Fiber count", configuration: "Type", connector: "Connector" };
 const RECENT_KEY = "ixitek_recent_v1";
@@ -52,6 +54,7 @@ export default function ProductPage() {
   const [recent, setRecent] = useState([]);
 
   const { currency } = useLocale();
+  const preview = usePreview();
   const loadedSlug = useRef(null);
   useEffect(() => {
     const ctrl = new AbortController();
@@ -59,19 +62,20 @@ export default function ProductPage() {
     const sameProduct = loadedSlug.current === slug; // only the currency changed
     getProduct(slug, { signal: ctrl.signal })
       .then(({ product }) => {
+        const published = !["draft", "review"].includes(product.status);
         setP(product);
-        rememberRecent(product);
+        if (published) rememberRecent(product);
         if (sameProduct) return; // keep the visitor's image / quantity selection
         loadedSlug.current = slug;
         setImgIdx(0);
         setQty(product.moq || 1);
         setCompared(getCompare().some((c) => c.slug === product.slug));
         // Anonymous view counter for the "Most popular" sort (rate-limited server-side).
-        apiFetch(`/api/catalog/products/${encodeURIComponent(product.slug)}/view`, { method: "POST" }).catch(() => {});
+        if (published) apiFetch(`/api/catalog/products/${encodeURIComponent(product.slug)}/view`, { method: "POST" }).catch(() => {});
       })
       .catch((err) => err?.name !== "AbortError" && setError(err.status === 404 ? "notfound" : err.message));
     return () => ctrl.abort();
-  }, [slug, currency]);
+  }, [slug, currency, preview]);
 
   // Recently viewed: stored prices may be in an old currency, so re-price them from the server.
   useEffect(() => {
@@ -89,11 +93,11 @@ export default function ProductPage() {
     apiFetch("/api/shop/wishlist").then((r) => setWished(r.items.some((i) => i.slug === p.slug))).catch(() => {});
   }, [isAuthenticated, p]);
 
-  useDocumentTitle(p ? `${p.name} (${p.sku})` : "Product", p?.seo?.description);
+  useDocumentTitle(p ? (p.sku ? `${p.name} (${p.sku})` : p.name) : "Product", p?.seo?.description);
 
   // Structured data built only from real catalog fields.
   useEffect(() => {
-    if (!p) return undefined;
+    if (!p || !p.sku) return undefined; // drafts without a part number get no structured data
     // The server already rendered this product's JSON-LD on a direct visit — don't duplicate it.
     if ([...document.querySelectorAll('script[type="application/ld+json"]')].some((x) => x.textContent.includes(`"sku":${JSON.stringify(p.sku)}`))) return undefined;
     const el = document.createElement("script");
@@ -141,6 +145,7 @@ export default function ProductPage() {
     );
   if (error) return <div className="container-page py-20 text-center text-red-700">{error}</div>;
   if (!p) return <ProductSkeleton />;
+  if (p.transceiver) return <TransceiverDetail p={p} compared={compared} onCompare={() => (toggleCompare(p), setCompared(getCompare().some((c) => c.slug === p.slug)))} />;
 
   const images = p.images.length ? p.images : [null];
   const purchasable = Boolean(p.price) && p.availability?.status !== "out_of_stock";

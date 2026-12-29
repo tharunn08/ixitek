@@ -6,6 +6,7 @@ import { categories, getFamiliesForCategory } from "../../data/products.js";
 import { useAdminAuth } from "../../context/AdminAuthContext.jsx";
 import LocaleSelector from "../intl/LocaleSelector.jsx";
 import { getMenu } from "../../lib/catalogApi.js";
+import { usePreview } from "../../lib/previewMode.js";
 
 const hubLinks = [
   { to: "/solutions", label: "Solutions", icon: "Layers" },
@@ -27,9 +28,10 @@ export default function MobileNav({ open, onClose }) {
   const { session, isAuthenticated, isAdmin, logout } = useAdminAuth();
   // Live catalog replaces the old static "Fiber Optics" group (same as the desktop mega menu).
   const [catalog, setCatalog] = useState(null);
+  const preview = usePreview();
   useEffect(() => {
     getMenu().then((m) => setCatalog(m?.categories?.length ? m.categories : null)).catch(() => {});
-  }, []);
+  }, [preview]);
 
   return (
     <AnimatePresence>

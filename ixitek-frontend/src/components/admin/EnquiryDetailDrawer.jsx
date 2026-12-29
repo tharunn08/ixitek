@@ -115,6 +115,24 @@ export default function EnquiryDetailDrawer({ record, onClose, onStatusChange, o
                 )}
               </div>
 
+              {record.product && (
+                <div className="mt-5" data-testid="enquiry-product">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-400">Product</span>
+                  <div className="mt-2 rounded-2xl border border-ink-100 bg-white p-4 text-sm shadow-sm">
+                    <a href={`/admin/catalog/products/${record.product.id}`} className="focus-ring font-semibold text-brand-700 hover:underline">{record.product.name}</a>
+                    <dl className="mt-2">
+                      {[{ label: "Part number", value: record.product.partNumber || "Not assigned" }, ...record.product.specs].map((s) => (
+                        <div key={s.label} className="flex justify-between gap-4 border-t border-ink-100 py-1.5">
+                          <dt className="shrink-0 text-ink-500">{s.label}</dt>
+                          <dd className="text-right font-medium text-ink-800">{s.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    {record.product.note && <p className="mt-2 text-xs font-medium text-amber-800">{record.product.note}</p>}
+                  </div>
+                </div>
+              )}
+
               <div className="mt-5">
                 <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-400">Message</span>
                 <p className="mt-2 whitespace-pre-wrap rounded-2xl border border-ink-100 bg-white p-4 text-sm leading-relaxed text-ink-700 shadow-sm">

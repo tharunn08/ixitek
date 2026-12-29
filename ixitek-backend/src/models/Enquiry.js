@@ -1,8 +1,8 @@
 // Enquiry model — MySQL. Résumé bytes live in file storage (core/storage.js),
 // not in the row; list endpoints never ship file contents.
-const { query, one } = require("../core/db.js");
+const { query, one, json } = require("../core/db.js");
 
-const COLS = "id, type, name, company, email, phone, category, message, page, resume_file_name, resume_file_size, resume_mime, resume_storage_key, user_id, status, created_at, updated_at";
+const COLS = "id, type, name, company, email, phone, category, product_id, product_json, message, page, resume_file_name, resume_file_size, resume_mime, resume_storage_key, user_id, status, created_at, updated_at";
 
 function toPublicJSON(row) {
   if (!row) return null;
@@ -14,6 +14,7 @@ function toPublicJSON(row) {
     email: row.email,
     phone: row.phone,
     category: row.category,
+    product: row.product_json ? json(row.product_json) : null,
     message: row.message || "",
     page: row.page,
     resumeFileName: row.resume_file_name,
@@ -43,9 +44,9 @@ const findById = (id) => one(`SELECT ${COLS} FROM enquiries WHERE id = :id AND d
 
 async function create(data, conn = null) {
   const res = await query(
-    `INSERT INTO enquiries (type, name, company, email, phone, category, message, page,
+    `INSERT INTO enquiries (type, name, company, email, phone, category, product_id, product_json, message, page,
        resume_file_name, resume_file_size, resume_mime, resume_storage_key, user_id)
-     VALUES (:type, :name, :company, :email, :phone, :category, :message, :page,
+     VALUES (:type, :name, :company, :email, :phone, :category, :productId, :productJson, :message, :page,
        :resumeFileName, :resumeFileSize, :resumeMime, :resumeKey, :userId)`,
     {
       type: data.type,
@@ -54,6 +55,8 @@ async function create(data, conn = null) {
       email: data.email,
       phone: data.phone || "",
       category: data.category || "",
+      productId: data.product ? data.product.id : null,
+      productJson: data.product ? JSON.stringify(data.product) : null,
       message: data.message || "",
       page: data.page || "",
       resumeFileName: data.resumeFileName || "",

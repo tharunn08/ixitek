@@ -2,7 +2,7 @@
 // worker (never inside the request). Every email uses an idempotency key, so
 // a retried event never sends the same message twice.
 const events = require("../../core/events.js");
-const { one, query } = require("../../core/db.js");
+const { one, query, json } = require("../../core/db.js");
 const settings = require("../../core/settings.js");
 const monitor = require("../../core/monitor.js");
 const email = require("../email/emailService.js");
@@ -125,7 +125,7 @@ events.on("quote.rejected", async ({ quoteId }) => {
 events.on("enquiry.created", async ({ enquiryId }) => {
   const e = await one("SELECT * FROM enquiries WHERE id = :id", { id: enquiryId });
   const inbox = await salesInbox();
-  if (e && inbox) await email.queue("enquiry_new_internal", inbox, { enquiry: { type: e.type, name: e.name, email: e.email, phone: e.phone, company: e.company, category: e.category, message: e.message } }, { key: enquiryId, related: { type: "enquiry", id: enquiryId } });
+  if (e && inbox) await email.queue("enquiry_new_internal", inbox, { enquiry: { type: e.type, name: e.name, email: e.email, phone: e.phone, company: e.company, category: e.category, product: json(e.product_json), message: e.message } }, { key: enquiryId, related: { type: "enquiry", id: enquiryId } });
 });
 
 // ── Shipping ──

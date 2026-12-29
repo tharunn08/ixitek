@@ -98,7 +98,7 @@ const T = {
     return { subject: `Quotation ${label} ${action}`, html: layout(`Quotation ${label} ${action}`, kv([["Order", orderNumber], ["Note", note]])), text: `Quotation ${label} ${action}. ${orderNumber || ""} ${note || ""}` };
   },
   enquiry_new_internal({ enquiry }) {
-    const pairs = [["Type", enquiry.type], ["Name", enquiry.name], ["Email", enquiry.email], ["Phone", enquiry.phone], ["Company", enquiry.company], ["Interest", enquiry.category]];
+    const pairs = [["Type", enquiry.type], ["Name", enquiry.name], ["Email", enquiry.email], ["Phone", enquiry.phone], ["Company", enquiry.company], ["Interest", enquiry.category], ...(enquiry.product ? [["Product", enquiry.product.name], ["Part number", enquiry.product.partNumber || "Not assigned yet"], ...enquiry.product.specs.map((s) => [s.label, s.value])] : [])];
     return { subject: `New ${enquiry.type} enquiry — ${enquiry.name}`, html: layout("New website enquiry", kv(pairs) + p(enquiry.message)), text: `${kvText(pairs)}\n\n${enquiry.message}` };
   },
   generic({ subject, title, message, cta }) {

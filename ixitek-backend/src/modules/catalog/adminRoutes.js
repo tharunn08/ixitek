@@ -6,6 +6,8 @@ const { requirePermission, can } = require("../../core/rbac.js");
 const { query, queryText, one, tx } = require("../../core/db.js");
 const audit = require("../../core/audit.js");
 const { ah, badRequest, notFound, conflict } = require("../../core/errors.js");
+const transceivers = require("./transceivers/service.js");
+const { PLACEHOLDER_PREFIX, filterValue, filterNumber } = require("./transceivers/parse.js");
 
 const router = express.Router();
 router.use(requireAuth, requirePermission("admin.access", "catalog.read"));
@@ -107,7 +109,7 @@ router.get(
     res.json({
       page, limit, total: Number(total.c), canSeeCosts: withCosts,
       items: rows.map((r) => ({
-        id: String(r.id), sku: r.sku, name: r.name, status: r.status, featured: Boolean(r.is_featured), category: r.category, family: r.family,
+        id: String(r.id), sku: r.sku, partNumberPending: r.sku.startsWith(PLACEHOLDER_PREFIX), name: r.name, status: r.status, featured: Boolean(r.is_featured), category: r.category, family: r.family,
         sellingPriceUsd: r.selling_price_usd, priceSource: r.price_source || "none", imageStatus: r.image_status || "missing", available: Number(r.available), updatedAt: r.updated_at,
         ...(withCosts ? { costs: { supplierFobCostUsd: r.supplier_fob_cost_usd, supplierExwCostUsd: r.supplier_exw_cost_usd, internalCostUsd: r.internal_cost_usd, costBasis: r.cost_basis } } : {}),
       })),
@@ -126,7 +128,8 @@ router.get(
       { id: req.params.id }
     );
     if (!p) throw notFound();
-    const [attrs, images, families, relations] = await Promise.all([
+    const [confirmations, attrs, images, families, relations] = await Promise.all([
+      transceivers.confirmationsFor(p.id),
       query("SELECT a.code, a.name, v.value_text, v.source FROM product_attribute_values v JOIN attributes a ON a.id = v.attribute_id WHERE v.product_id = :id ORDER BY a.sort_order", { id: p.id }),
       query("SELECT id, url, alt, is_primary, status, http_status, checked_at FROM product_images WHERE product_id = :id ORDER BY is_primary DESC, sort_order", { id: p.id }),
       query("SELECT f.id, f.name, l.is_primary FROM product_family_links l JOIN product_families f ON f.id = l.family_id WHERE l.product_id = :id", { id: p.id }),
@@ -141,7 +144,7 @@ router.get(
     res.json({
       canSeeCosts: withCosts,
       product: {
-        id: String(p.id), sku: p.sku, slug: p.slug, name: p.name, shortDescription: p.short_description, description: p.description, status: p.status,
+        id: String(p.id), sku: p.sku, partNumberPending: p.sku.startsWith(PLACEHOLDER_PREFIX), confirmations, slug: p.slug, name: p.name, shortDescription: p.short_description, description: p.description, status: p.status,
         featured: Boolean(p.is_featured), category: { id: String(p.category_id), name: p.category_name }, family: p.family_id ? { id: String(p.family_id), name: p.family_name } : null,
         brand: p.brand, productType: p.product_type, unit: p.unit, moq: p.moq, maxOrderQty: p.max_order_qty, weightKg: p.weight_kg, lengthMm: p.length_mm, widthMm: p.width_mm, heightMm: p.height_mm, leadTimeDays: p.lead_time_days,
         warrantyMonths: p.warranty_months, countryOfOrigin: p.country_of_origin, hsCode: p.hs_code, trackInventory: Boolean(p.track_inventory), allowBackorder: Boolean(p.allow_backorder),
@@ -207,8 +210,11 @@ router.put(
       const before = await one("SELECT * FROM products WHERE id = :id AND deleted_at IS NULL FOR UPDATE", { id: req.params.id }, conn);
       if (!before) throw notFound();
       if (changes.replacement_product_id && String(changes.replacement_product_id) === String(before.id)) throw badRequest("A product cannot replace itself.");
+      const publishing = transceivers.PUBLIC_STATUSES.includes(changes.status) && !transceivers.PUBLIC_STATUSES.includes(before.status);
+      if (publishing) await transceivers.assertPublishable(before.id, conn);
       const sets = Object.keys(changes).map((c) => `${c} = :${c}`).join(", ");
       await query(`UPDATE products SET ${sets} WHERE id = :id`, { ...changes, id: req.params.id }, conn);
+      if (publishing) await transceivers.showRangeOf(before.id, conn);
       const b = {};
       for (const c of Object.keys(changes)) b[c] = before[c];
       await audit.record({ req, action: "product.update", entityType: "product", entityId: req.params.id, before: b, after: changes, reason: req.body.reason }, conn);
@@ -223,6 +229,8 @@ router.put(
   ah(async (req, res) => {
     const list = Array.isArray(req.body.attributes) ? req.body.attributes : [];
     const attrIds = new Map((await query("SELECT id, code, data_type FROM attributes")).map((a) => [a.code, a]));
+    // Transceivers filter on grouped values ("800G" for "800G (2x400G)"); every other product filters on the value itself.
+    const transceiver = await one("SELECT p.name FROM products p JOIN product_transceiver_details d ON d.product_id = p.id WHERE p.id = :id", { id: req.params.id });
     await tx(async (conn) => {
       for (const a of list) {
         const def = attrIds.get(a.code);
@@ -230,11 +238,11 @@ router.put(
         if (a.value === null || a.value === "") {
           await query("DELETE FROM product_attribute_values WHERE product_id = :p AND attribute_id = :a", { p: req.params.id, a: def.id }, conn);
         } else {
-          const num = Number.parseFloat(a.value);
+          const num = transceiver ? filterNumber(a.code, a.value) : Number.parseFloat(a.value);
           await query(
-            `INSERT INTO product_attribute_values (product_id, attribute_id, value_text, value_number, source) VALUES (:p, :a, :t, :n, 'manual')
-             ON DUPLICATE KEY UPDATE value_text = VALUES(value_text), value_number = VALUES(value_number), source = 'manual'`,
-            { p: req.params.id, a: def.id, t: String(a.value).slice(0, 255), n: Number.isFinite(num) ? String(num) : null },
+            `INSERT INTO product_attribute_values (product_id, attribute_id, value_text, value_number, filter_value, source) VALUES (:p, :a, :t, :n, :f, 'manual')
+             ON DUPLICATE KEY UPDATE value_text = VALUES(value_text), value_number = VALUES(value_number), filter_value = VALUES(filter_value), source = 'manual'`,
+            { p: req.params.id, a: def.id, t: String(a.value).slice(0, 255), n: Number.isFinite(num) ? String(num) : null, f: transceiver ? filterValue(a.code, a.value, transceiver.name) : null },
             conn
           );
         }
@@ -301,11 +309,13 @@ const CHECKS = {
   suspicious_sku: "(p.sku LIKE '%99IL%99IL%' OR LOWER(p.sku) REGEXP '-xx[0-9]*$')",
   missing_hs_code: "p.hs_code IS NULL",
   missing_weight: "p.weight_kg IS NULL",
+  to_confirm: "EXISTS (SELECT 1 FROM product_confirmations pc WHERE pc.product_id = p.id AND pc.status = 'pending' AND pc.blocks_publish = 1)",
 };
 const CHECK_LABELS = {
   missing_image: "Missing image", broken_image: "Broken image", unchecked_image: "Image not yet validated", missing_description: "Missing description",
   missing_attributes: "No technical attributes", missing_family: "No product family", no_cost: "No supplier/internal cost", no_selling_price: "No selling price (shows Request a Quote)",
   missing_seo: "Missing SEO title/description", suspicious_sku: "SKU needs review (double prefix or XX placeholder)", missing_hs_code: "Missing HS code", missing_weight: "Missing weight",
+  to_confirm: "Values to be confirmed (cannot be published)",
 };
 
 router.get(

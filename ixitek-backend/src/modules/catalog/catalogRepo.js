@@ -7,17 +7,23 @@
 const { query, queryText, one } = require("../../core/db.js");
 const { publicPrice } = require("../pricing/pricingService.js");
 const { availabilityFor } = require("../inventory/inventoryService.js");
+const { NVIDIA_WARNING, PLACEHOLDER_PREFIX, customerNote } = require("./transceivers/parse.js");
 
 const PUBLIC_STATUSES = ["active", "coming_soon", "discontinued", "end_of_sale", "end_of_life"];
 const PUBLIC_STATUS_SQL = PUBLIC_STATUSES.map((s) => `'${s}'`).join(",");
+// Staff preview also shows drafts and hidden categories. It is switched on only
+// by the authenticated preview router (publicRoutes.js), never by a customer request.
+const PREVIEW_STATUS_SQL = `${PUBLIC_STATUS_SQL},'draft','review'`;
+const statusSql = (preview) => (preview ? PREVIEW_STATUS_SQL : PUBLIC_STATUS_SQL);
+const categorySql = (preview) => (preview ? "'active','hidden'" : "'active'");
 const HIGHLIGHT_CODES = ["connector", "fiber_type", "fiber_mode", "fiber_count", "length_label", "jacket_rating", "polish", "cable_category", "color"];
 
-async function categoryTree() {
+async function categoryTree({ preview = false } = {}) {
   const cats = await query(
     `SELECT c.id, c.parent_id, c.slug, c.name, c.short_description, c.icon, c.image_url, c.sort_order,
-            (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id AND p.deleted_at IS NULL AND p.status IN (${PUBLIC_STATUS_SQL})) AS product_count,
+            (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id AND p.deleted_at IS NULL AND p.status IN (${statusSql(preview)})) AS product_count,
             (SELECT COUNT(*) FROM product_families f WHERE f.category_id = c.id AND f.status = 'active' AND f.deleted_at IS NULL) AS family_count
-       FROM categories c WHERE c.status = 'active' AND c.deleted_at IS NULL ORDER BY c.sort_order, c.name`
+       FROM categories c WHERE c.status IN (${categorySql(preview)}) AND c.deleted_at IS NULL ORDER BY c.sort_order, c.name`
   );
   const byId = new Map(cats.map((c) => [Number(c.id), { id: String(c.id), slug: c.slug, name: c.name, shortDescription: c.short_description, icon: c.icon, imageUrl: c.image_url, productCount: Number(c.product_count), familyCount: Number(c.family_count), parentId: c.parent_id ? String(c.parent_id) : null, children: [] }]));
   const roots = [];
@@ -30,8 +36,8 @@ async function categoryTree() {
   return roots;
 }
 
-async function categoryBySlug(slug) {
-  const c = await one("SELECT id, parent_id, slug, name, short_description, description, icon, image_url, seo_title, seo_description FROM categories WHERE slug = :s AND status = 'active' AND deleted_at IS NULL", { s: slug });
+async function categoryBySlug(slug, { preview = false } = {}) {
+  const c = await one(`SELECT id, parent_id, slug, name, short_description, description, icon, image_url, seo_title, seo_description FROM categories WHERE slug = :s AND status IN (${categorySql(preview)}) AND deleted_at IS NULL`, { s: slug });
   if (!c) return null;
   const crumbs = [];
   let pid = c.parent_id;
@@ -90,28 +96,80 @@ async function primaryImages(ids) {
 }
 
 /** Build customer-safe cards for product rows (row must come from PRODUCT_CARD_SELECT). */
-async function toCards(rows) {
+async function toCards(rows, { preview = false } = {}) {
   const ids = rows.map((r) => Number(r.id));
-  const [attrs, images, stock] = await Promise.all([attributesFor(ids, HIGHLIGHT_CODES), primaryImages(ids), availabilityFor(ids)]);
+  const [attrs, images, stock, transceivers] = await Promise.all([attributesFor(ids, HIGHLIGHT_CODES), primaryImages(ids), availabilityFor(ids), transceiverInfo(ids, { preview })]);
   return rows.map((r) => {
     const id = Number(r.id);
+    const transceiver = transceivers.get(id);
     return {
       id: String(r.id),
-      sku: r.sku,
+      sku: r.sku.startsWith(PLACEHOLDER_PREFIX) ? null : r.sku, // null = part number not assigned yet (drafts only)
       slug: r.slug,
       name: r.name,
       shortDescription: r.short_description,
       category: { slug: r.category_slug, name: r.category_name },
       family: r.family_slug ? { slug: r.family_slug, name: r.family_name } : null,
       image: images.get(id) || null,
-      highlights: (attrs.get(id) || []).filter((a) => a.code !== "length_m").slice(0, 5).map((a) => ({ name: a.name, value: a.value })),
+      highlights: transceiver
+        ? ["form_factor", "data_rate", "reach_distance", "length_label", "connector"].map((c) => transceiver.specs.find((s) => s.code === c)).filter(Boolean).map((s) => ({ name: s.label, value: s.value }))
+        : (attrs.get(id) || []).filter((a) => a.code !== "length_m").slice(0, 5).map((a) => ({ name: a.name, value: a.value })),
       price: publicPrice(r),
       availability: availabilityJson(r, stock.get(id)),
       moq: r.moq,
       unit: r.unit,
       status: r.status,
+      ...(transceiver ? { transceiver } : {}),
     };
   });
+}
+
+const TRANSCEIVER_SPECS = [
+  ["form_factor", "Form Factor"], ["data_rate", "Data Rate"], ["reach_type", "Reach Type"], ["reach_distance", "Reach"], ["length_label", "Cable Length"],
+  ["fiber_mode", "Fiber Mode"], ["wavelength", "Wavelength"], ["connector", "Connector"], ["heatsink", "Heatsink"],
+];
+
+/** Transceiver-specific card data. Values still to be confirmed are listed for staff only. */
+async function transceiverInfo(ids, { preview = false } = {}) {
+  const out = new Map();
+  if (!ids.length) return out;
+  const rows = await queryText("SELECT product_id, range_name, sub_range, platform, compatibility_note, platform_hosts, platform_reference, host_note FROM product_transceiver_details WHERE product_id IN (?)", [ids]);
+  if (!rows.length) return out;
+  const found = rows.map((r) => Number(r.product_id));
+  const attrs = await attributesFor(found, TRANSCEIVER_SPECS.map(([code]) => code));
+  for (const r of rows) {
+    const id = Number(r.product_id);
+    const values = new Map((attrs.get(id) || []).map((a) => [a.code, a.value]));
+    out.set(id, {
+      range: r.range_name,
+      subRange: r.sub_range,
+      specs: TRANSCEIVER_SPECS.filter(([code]) => values.has(code)).map(([code, label]) => ({ code, label, value: values.get(code) })),
+      compatibility: { platform: r.platform, note: preview ? r.compatibility_note : customerNote(r.compatibility_note), hosts: r.platform_hosts, reference: r.platform_reference, hostNote: r.host_note, warning: r.platform === "nvidia" ? NVIDIA_WARNING : null },
+    });
+  }
+  if (preview) {
+    const open = await queryText("SELECT product_id, field_code, label, source_value, blocks_publish FROM product_confirmations WHERE status = 'pending' AND product_id IN (?) ORDER BY sort_order", [found]);
+    for (const t of out.values()) t.pending = [];
+    for (const c of open) out.get(Number(c.product_id)).pending.push({ code: c.field_code, label: c.label, sourceValue: c.source_value, blocksPublish: Boolean(c.blocks_publish) });
+  }
+  return out;
+}
+
+/** Products of each category as short links ("sub-range" links on the range cards). */
+async function rangeProducts(categoryIds, { preview = false } = {}) {
+  const out = new Map();
+  if (!categoryIds.length) return out;
+  const rows = await queryText(
+    `SELECT p.category_id, p.slug, p.name, d.sub_range FROM products p JOIN product_transceiver_details d ON d.product_id = p.id
+      WHERE p.category_id IN (?) AND p.deleted_at IS NULL AND p.status IN (${statusSql(preview)}) ORDER BY p.id`,
+    [categoryIds.map(Number)]
+  );
+  for (const r of rows) {
+    const k = Number(r.category_id);
+    if (!out.has(k)) out.set(k, []);
+    out.get(k).push({ slug: r.slug, name: r.name, label: r.sub_range });
+  }
+  return out;
 }
 
 const PRODUCT_CARD_SELECT = `
@@ -135,6 +193,8 @@ const SYNONYMS = {
   patchcord: ["patch cord", "fiber cable"],
   adapter: ["adapter", "adaptor", "coupler"],
   adaptor: ["adapter", "adaptor", "coupler"],
+  qsfpdd: ["qsfp-dd", "qsfpdd"],
+  sfpplus: ["sfp+"],
 };
 
 function normalizeQuery(q) {
@@ -163,7 +223,7 @@ function searchClause(q, params, { mode = "all" } = {}) {
     const ors = alts.map((a, j) => {
       const k = `t${i}_${j}`;
       params[k] = `%${a.trim() === a ? a : a}%`;
-      return `(p.name LIKE :${k} OR p.description LIKE :${k} OR p.sku LIKE :${k} OR c.name LIKE :${k} OR f.name LIKE :${k}
+      return `(p.name LIKE :${k} OR p.description LIKE :${k} OR p.sku LIKE :${k} OR c.name LIKE :${k} OR f.name LIKE :${k} OR p.search_keywords LIKE :${k}
                OR EXISTS (SELECT 1 FROM product_attribute_values v WHERE v.product_id = p.id AND v.value_text LIKE :${k}))`;
     });
     // SKU-ish tokens also match the normalised SKU (ignores dashes/dots).
@@ -268,10 +328,11 @@ async function listProducts(filters) {
   const limit = Math.min(Math.max(Number(filters.limit) || 24, 1), 96);
   const page = Math.max(Number(filters.page) || 1, 1);
   const params = {};
-  const where = ["p.deleted_at IS NULL", `p.status IN (${PUBLIC_STATUS_SQL})`];
+  const preview = Boolean(filters.preview);
+  const where = ["p.deleted_at IS NULL", `p.status IN (${statusSql(preview)})`];
   let category = null;
   if (filters.categorySlug) {
-    category = await categoryBySlug(filters.categorySlug);
+    category = await categoryBySlug(filters.categorySlug, { preview });
     if (!category) return null;
     const ids = await descendantCategoryIds(category.id);
     where.push(`p.category_id IN (${ids.map(Number).join(",")})`);
@@ -310,7 +371,7 @@ async function listProducts(filters) {
         });
         const ck = `ac_${excludeCode || "x"}_${i}`;
         params[ck] = code;
-        return `EXISTS (SELECT 1 FROM product_attribute_values v JOIN attributes a ON a.id = v.attribute_id WHERE v.product_id = p.id AND a.code = :${ck} AND v.value_text IN (${keys.join(",")}))`;
+        return `EXISTS (SELECT 1 FROM product_attribute_values v JOIN attributes a ON a.id = v.attribute_id WHERE v.product_id = p.id AND a.code = :${ck} AND COALESCE(v.filter_value, v.value_text) IN (${keys.join(",")}))`;
       });
 
   const from = `FROM products p JOIN categories c ON c.id = p.category_id LEFT JOIN product_families f ON f.id = p.family_id LEFT JOIN product_selling_prices sp ON sp.product_id = p.id`;
@@ -353,26 +414,26 @@ async function listProducts(filters) {
     const w = [...where, ...attrWhere(a.code)].join(" AND ");
     params.facetAttr = a.id;
     const vals = await query(
-      `SELECT v.value_text AS value, COUNT(DISTINCT p.id) AS count, MIN(v.value_number) AS num
+      `SELECT COALESCE(v.filter_value, v.value_text) AS value, COUNT(DISTINCT p.id) AS count, MIN(v.value_number) AS num
          ${from} JOIN product_attribute_values v ON v.product_id = p.id AND v.attribute_id = :facetAttr
-        WHERE ${w} GROUP BY v.value_text ORDER BY MIN(v.value_number) IS NULL, MIN(v.value_number), v.value_text LIMIT 60`,
+        WHERE ${w} GROUP BY COALESCE(v.filter_value, v.value_text) ORDER BY MIN(v.value_number) IS NULL, MIN(v.value_number), value LIMIT 60`,
       params
     );
     if (vals.length) facets.push({ code: a.code, name: a.name, values: vals.map((v) => ({ value: v.value, count: Number(v.count), selected: (attrs[a.code] || []).includes(v.value) })) });
   }
 
-  return { category, page, limit, total: Number(totalRow.c), relaxed, search: searchNote, items: await toCards(rows), facets };
+  return { category, page, limit, total: Number(totalRow.c), relaxed, search: searchNote, items: await toCards(rows, { preview }), facets };
 }
 
-async function productDetail(slug) {
+async function productDetail(slug, { preview = false } = {}) {
   const p = await one(
     `${PRODUCT_CARD_SELECT.replace("SELECT p.id,", "SELECT p.id, p.description, p.brand, p.product_type, p.max_order_qty, p.weight_kg, p.length_mm, p.width_mm, p.height_mm, p.country_of_origin, p.hs_code, p.warranty_months, p.seo_title, p.seo_description, p.replacement_product_id, p.category_id, p.family_id,")}
-      WHERE (p.slug = :s OR p.sku = :s) AND p.deleted_at IS NULL AND p.status IN (${PUBLIC_STATUS_SQL})`,
+      WHERE (p.slug = :s OR p.sku = :s) AND p.deleted_at IS NULL AND p.status IN (${statusSql(preview)})`,
     { s: slug }
   );
   if (!p) return null;
   const id = Number(p.id);
-  const [card] = await toCards([p]);
+  const [card] = await toCards([p], { preview });
   const [allAttrs, images, specs, docs, relations, category] = await Promise.all([
     attributesFor([id]),
     query("SELECT id, url, alt, width, height FROM product_images WHERE product_id = :id AND status <> 'broken' ORDER BY is_primary DESC, sort_order, id", { id }),
@@ -383,7 +444,7 @@ async function productDetail(slug) {
        JOIN product_relations r ON r.related_product_id = p.id WHERE r.product_id = :id AND p.deleted_at IS NULL AND p.status IN (${PUBLIC_STATUS_SQL})`,
       { id }
     ),
-    categoryBySlug(p.category_slug),
+    categoryBySlug(p.category_slug, { preview }),
   ]);
 
   // Variants = the other SKUs in the same primary family, with their variant axes.
@@ -410,9 +471,11 @@ async function productDetail(slug) {
   }
   const relCards = await toCards(relations);
   const attrLabel = { length_m: null };
+  // Transceivers without a written description get a plain restatement of their confirmed values (used for search engines and link previews).
+  const description = p.description || (card.transceiver ? `${p.name}. ${card.transceiver.specs.map((s) => `${s.label}: ${s.value}`).join(". ")}.` : p.description);
   return {
     ...card,
-    description: p.description,
+    description,
     brand: p.brand,
     productType: p.product_type,
     maxOrderQty: p.max_order_qty,
@@ -420,7 +483,7 @@ async function productDetail(slug) {
     countryOfOrigin: p.country_of_origin,
     hsCode: p.hs_code,
     weightKg: p.weight_kg,
-    seo: { title: p.seo_title || `${p.name} | ${p.sku} | IXITEK`, description: p.seo_description || String(p.description || "").slice(0, 160) },
+    seo: { title: p.seo_title || [p.name, card.sku, "IXITEK"].filter(Boolean).join(" | "), description: p.seo_description || String(description || "").slice(0, 160) },
     breadcrumbs: [...(category ? category.breadcrumbs : []), { slug: p.category_slug, name: p.category_name }],
     images: images.map((i) => ({ id: Number(i.id), url: i.url, alt: i.alt || p.name, width: i.width, height: i.height })),
     attributes: (allAttrs.get(id) || []).filter((a) => attrLabel[a.code] !== null).map((a) => ({ code: a.code, name: a.name, value: a.value })),
@@ -443,8 +506,8 @@ async function familyDetail(slug) {
   return { slug: f.slug, name: f.name, shortDescription: f.short_description, description: f.description, imageUrl: f.image_url, category: { slug: f.category_slug, name: f.category_name } };
 }
 
-async function familiesForCategory(categorySlug) {
-  const cat = await categoryBySlug(categorySlug);
+async function familiesForCategory(categorySlug, { preview = false } = {}) {
+  const cat = await categoryBySlug(categorySlug, { preview });
   if (!cat) return null;
   const ids = await descendantCategoryIds(cat.id);
   const rows = await query(
@@ -513,17 +576,17 @@ async function familyMembers(familyIds) {
   return out;
 }
 
-async function suggest(q) {
+async function suggest(q, { preview = false } = {}) {
   const params = {};
   const s = searchClause(q, params);
   if (!s) return { products: [], categories: [] };
-  const rows = await query(`${PRODUCT_CARD_SELECT} WHERE p.deleted_at IS NULL AND p.status IN (${PUBLIC_STATUS_SQL}) AND ${s.where} ORDER BY ${s.score} DESC, p.sku LIMIT 8`, params);
-  const cats = await query("SELECT slug, name FROM categories WHERE status = 'active' AND deleted_at IS NULL AND name LIKE :q ORDER BY sort_order LIMIT 5", { q: `%${String(q).trim()}%` });
+  const rows = await query(`${PRODUCT_CARD_SELECT} WHERE p.deleted_at IS NULL AND p.status IN (${statusSql(preview)}) AND ${s.where} ORDER BY ${s.score} DESC, p.sku LIMIT 8`, params);
+  const cats = await query(`SELECT slug, name FROM categories WHERE status IN (${categorySql(preview)}) AND deleted_at IS NULL AND name LIKE :q ORDER BY sort_order LIMIT 5`, { q: `%${String(q).trim()}%` });
   const images = await primaryImages(rows.map((r) => Number(r.id)));
   return {
-    products: rows.map((r) => ({ sku: r.sku, slug: r.slug, name: r.name, image: images.get(Number(r.id)) || null, price: publicPrice(r), category: { slug: r.category_slug, name: r.category_name } })),
+    products: rows.map((r) => ({ sku: r.sku.startsWith(PLACEHOLDER_PREFIX) ? null : r.sku, slug: r.slug, name: r.name, image: images.get(Number(r.id)) || null, price: publicPrice(r), category: { slug: r.category_slug, name: r.category_name } })),
     categories: cats.map((c) => ({ slug: c.slug, name: c.name })),
   };
 }
 
-module.exports = { categoryTree, categoryBySlug, listProducts, productDetail, familyDetail, familiesForCategory, suggest, toCards, PRODUCT_CARD_SELECT, PUBLIC_STATUSES };
+module.exports = { categoryTree, categoryBySlug, listProducts, productDetail, familyDetail, familiesForCategory, rangeProducts, suggest, toCards, PRODUCT_CARD_SELECT, PUBLIC_STATUSES };

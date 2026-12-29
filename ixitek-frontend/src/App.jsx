@@ -38,6 +38,7 @@ const AdminShell = lazy(() => import("./components/admin/AdminShell.jsx"));
 const AdminProducts = lazy(() => import("./pages/admin/catalog/Products.jsx"));
 const AdminProductEdit = lazy(() => import("./pages/admin/catalog/ProductEdit.jsx"));
 const AdminImport = lazy(() => import("./pages/admin/catalog/CatalogImport.jsx"));
+const AdminTransceivers = lazy(() => import("./pages/admin/catalog/Transceivers.jsx"));
 const AdminQuality = lazy(() => import("./pages/admin/catalog/DataQuality.jsx"));
 const AdminPricing = lazy(() => import("./pages/admin/Pricing.jsx"));
 const AdminStock = lazy(() => import("./pages/admin/inventory/Stock.jsx"));
@@ -135,6 +136,7 @@ export default function App() {
           <Route path="catalog/products" element={<AdminProducts />} />
           <Route path="catalog/products/:id" element={<AdminProductEdit />} />
           <Route path="catalog/import" element={<AdminImport />} />
+          <Route path="catalog/transceivers" element={<AdminTransceivers />} />
           <Route path="catalog/quality" element={<AdminQuality />} />
           <Route path="pricing" element={<AdminPricing />} />
           <Route path="inventory" element={<AdminStock />} />

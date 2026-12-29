@@ -2,6 +2,7 @@
 // already calculated (selling price only); the browser never computes or
 // receives costs. A small in-memory cache keeps navigation instant.
 import { apiFetch } from "./api.js";
+import { isPreview, setPreview } from "./previewMode.js";
 
 const cache = new Map();
 const TTL = 60 * 1000;
@@ -27,11 +28,24 @@ export async function cachedGet(rawPath, { signal } = {}) {
   return data;
 }
 
-export const getMenu = () => cachedGet("/api/catalog/menu");
-export const getCategory = (slug) => cachedGet(`/api/catalog/categories/${encodeURIComponent(slug)}`);
-export const getProduct = (slug, opts) => cachedGet(`/api/catalog/products/${encodeURIComponent(slug)}`, opts);
-export const listProducts = (qs, opts) => cachedGet(`/api/catalog/products?${qs}`, opts);
-export const suggest = (q, opts) => apiFetch(withCurrency(`/api/catalog/search/suggest?q=${encodeURIComponent(q)}`), opts);
+/** Read from the catalog. Staff in preview mode read the draft-inclusive copy of the same API, uncached. */
+async function catalogGet(path, opts = {}) {
+  if (isPreview()) {
+    try {
+      return await apiFetch(withCurrency(`/api/admin/catalog/preview${path}`), { signal: opts.signal });
+    } catch (err) {
+      if (err?.status !== 401 && err?.status !== 403) throw err;
+      setPreview(false); // signed out or not allowed: carry on as a customer
+    }
+  }
+  return opts.cached === false ? apiFetch(withCurrency(`/api/catalog${path}`), { signal: opts.signal }) : cachedGet(`/api/catalog${path}`, opts);
+}
+
+export const getMenu = () => catalogGet("/menu");
+export const getCategory = (slug) => catalogGet(`/categories/${encodeURIComponent(slug)}`);
+export const getProduct = (slug, opts) => catalogGet(`/products/${encodeURIComponent(slug)}`, opts);
+export const listProducts = (qs, opts) => catalogGet(`/products?${qs}`, opts);
+export const suggest = (q, opts) => catalogGet(`/search/suggest?q=${encodeURIComponent(q)}`, { ...opts, cached: false });
 
 /** Display a server-provided price. Formatting only — no arithmetic. */
 export function formatPrice(price) {

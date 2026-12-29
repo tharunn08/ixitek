@@ -36,6 +36,7 @@ const NAV = [
     section: "Catalog",
     items: [
       { to: "/admin/catalog/products", label: "Products", icon: "Package", perm: "catalog.read" },
+      { to: "/admin/catalog/transceivers", label: "Transceivers", icon: "Zap", perm: "catalog.read" },
       { to: "/admin/catalog/import", label: "Import catalog", icon: "FileSpreadsheet", perm: "catalog.import" },
       { to: "/admin/catalog/quality", label: "Data quality", icon: "ClipboardCheck", perm: "catalog.read" },
     ],

@@ -58,7 +58,7 @@ export async function sendEmailNotification(record) {
         phone: record.phone || "-",
         company: record.company || "-",
         category: record.category || "-",
-        message: record.message,
+        message: [productText(record), record.message].filter(Boolean).join("\n\n"),
         submitted_at: new Date(record.createdAt).toLocaleString("en-IN"),
       },
       { publicKey: ADMIN_CONFIG.emailjs.publicKey }
@@ -70,6 +70,12 @@ export async function sendEmailNotification(record) {
   }
 }
 
+/** "Product: …" lines for enquiries sent from a catalog product page. */
+function productText({ product }) {
+  if (!product) return null;
+  return [`Product: ${product.name}`, product.partNumber ? `Part number: ${product.partNumber}` : null, ...product.specs.map((s) => `${s.label}: ${s.value}`)].filter(Boolean).join("\n");
+}
+
 export function buildMessageText(record) {
   const lines = [
     `New ${record.type === "career" ? "career application" : "enquiry"} — Ixitek website`,
@@ -78,6 +84,7 @@ export function buildMessageText(record) {
     `Email: ${record.email}`,
     record.phone ? `Phone: ${record.phone}` : null,
     record.category ? `Interest: ${record.category}` : null,
+    productText(record),
     `Message: ${record.message}`,
   ].filter(Boolean);
   return lines.join("\n");

@@ -12,6 +12,7 @@
     "migrate:status": "node src/core/migrate.js --status",
     "migrate:legacy": "node src/legacy/migrateFromSqlite.js",
     "migrate:legacy:dry": "node src/legacy/migrateFromSqlite.js --dry-run",
+    "import:transceivers": "node src/modules/catalog/transceivers/cli.js",
     "seed": "node src/utils/seed.js",
     "backup": "node src/utils/backup.js",
     "test": "node --test --test-concurrency=1 test/*.test.js",

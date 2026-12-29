@@ -2,7 +2,7 @@
 // Leads are created automatically from website enquiries and RFQs (via
 // events) and manually by sales staff. Mounted at /api/admin/crm.
 const express = require("express");
-const { query, one, tx } = require("../../core/db.js");
+const { query, one, tx, json } = require("../../core/db.js");
 const { requireAuth } = require("../../middleware/auth.js");
 const { requirePermission } = require("../../core/rbac.js");
 const audit = require("../../core/audit.js");
@@ -14,12 +14,13 @@ const STAGES = ["new", "contacted", "qualified", "proposal", "negotiation", "won
 const s = (v, n) => String(v ?? "").trim().slice(0, n);
 
 // ── Automatic lead capture ──
+const productLine = (p) => (p ? `Product: ${p.name}${p.partNumber ? ` (${p.partNumber})` : ""}` : null);
 events.on("enquiry.created", async ({ enquiryId }) => {
   const e = await one("SELECT * FROM enquiries WHERE id = :id", { id: enquiryId });
   if (!e || e.type !== "enquiry") return;
   await query(
     "INSERT IGNORE INTO crm_leads (source, name, email, phone, company_name, enquiry_id, user_id, notes) VALUES ('enquiry', :n, :e, :p, :c, :id, :u, :m)",
-    { n: e.name, e: e.email, p: e.phone, c: e.company, id: e.id, u: e.user_id, m: [e.category, e.message].filter(Boolean).join("\n\n").slice(0, 5000) }
+    { n: e.name, e: e.email, p: e.phone, c: e.company, id: e.id, u: e.user_id, m: [e.category, productLine(json(e.product_json)), e.message].filter(Boolean).join("\n\n").slice(0, 5000) }
   );
 });
 events.on("rfq.submitted", async ({ rfqId }) => {

@@ -11,6 +11,11 @@ import { useLocale } from "../../context/LocaleContext.jsx";
 import CategoryTabs, { PRIMARY } from "../../components/catalog/CategoryTabs.jsx";
 import ProductCard, { ProductCardSkeleton } from "../../components/catalog/ProductCard.jsx";
 import { SubcategoryGrid, FamilyGrid } from "../../components/catalog/FamilyBrowse.jsx";
+import RangeGrid from "../../components/catalog/transceivers/RangeGrid.jsx";
+import TransceiverCard from "../../components/catalog/transceivers/TransceiverCard.jsx";
+import CatalogIntro, { CatalogSearch } from "../../components/catalog/transceivers/CatalogIntro.jsx";
+import { PreviewBar } from "../../components/catalog/transceivers/parts.jsx";
+import { usePreview } from "../../lib/previewMode.js";
 
 const SORTS = [
   { id: "relevance", label: "Relevance" },
@@ -20,6 +25,9 @@ const SORTS = [
   { id: "sku", label: "Part number (A–Z)" },
 ];
 const LIMIT = 24;
+const TRANSCEIVERS = "optical-transceivers";
+// Filters offered in the transceiver catalog, in this order.
+const TRANSCEIVER_FACETS = ["form_factor", "data_rate", "reach_type", "fiber_mode", "connector"];
 
 function parseF(str) {
   const out = {};
@@ -55,6 +63,7 @@ export default function CatalogPage({ searchMode = false }) {
   const [error, setError] = useState("");
   const [mobileFilters, setMobileFilters] = useState(false);
   const { currency } = useLocale();
+  const preview = usePreview();
   const [compare, setCompare] = useState(getCompare);
   useEffect(() => onCompareChange(setCompare), []);
 
@@ -62,11 +71,11 @@ export default function CatalogPage({ searchMode = false }) {
 
   useEffect(() => {
     getMenu().then(setMenu).catch(() => {});
-  }, []);
+  }, [preview]);
   useEffect(() => {
     if (!slug) return setCat(null);
     getCategory(slug).then(setCat).catch(() => setCat(null));
-  }, [slug, currency]); // family "from" prices are in the display currency
+  }, [slug, currency, preview]); // family "from" prices are in the display currency
 
   const qs = useMemo(() => {
     const s = new URLSearchParams({ page, limit: LIMIT, sort });
@@ -84,14 +93,14 @@ export default function CatalogPage({ searchMode = false }) {
     setLoading(true);
     setError("");
     listProducts(qs, { signal: ctrl.signal })
-      .then((d) => (setData(d), setLoading(false)))
+      .then((d) => (setData({ ...d, slug }), setLoading(false)))
       .catch((err) => {
         if (err?.name === "AbortError") return;
         setError(err.message);
         setLoading(false);
       });
     return () => ctrl.abort();
-  }, [qs, currency]); // re-price instantly when the visitor changes currency
+  }, [qs, currency, preview]); // re-price instantly when the visitor changes currency
 
   const update = (changes, resetPage = true) => {
     const next = new URLSearchParams(params);
@@ -125,13 +134,24 @@ export default function CatalogPage({ searchMode = false }) {
   const catReady = cat?.category?.slug === slug;
   const browse = !searchMode && catReady && !showAll && !family && activeChips.length === 0 && !inStock && sort === "relevance" && (cat.families?.length > 0);
   const isRoot = browse && cat.category.children?.length > 0;
+  // Optical transceivers: range cards on the landing page, a flat list as soon as the visitor searches or filters.
+  // The menu knows a range's parent before the category itself has loaded.
+  const inMenu = (menu?.categories || []).some((c) => c.slug === TRANSCEIVERS && c.children.some((k) => k.slug === slug));
+  const transceivers = !searchMode && (slug === TRANSCEIVERS || rootSlug === TRANSCEIVERS || inMenu);
+  const ranges = transceivers && catReady ? (cat.category.children || []).filter((c) => c.products?.length) : [];
+  const browseRanges = ranges.length > 0 && !showAll && !q && activeChips.length === 0 && !inStock && sort === "relevance";
+  const stale = transceivers && data && data.slug !== slug; // still the previous range: show placeholders, not its products
+  const facets = transceivers && data?.facets ? TRANSCEIVER_FACETS.map((code) => data.facets.find((f) => f.code === code)).filter(Boolean) : data?.facets;
+  const search = (text) => update({ q: text, all: "" });
+  const clearAll = () => update({ f: "", inStock: "", ...(transceivers ? { q: "" } : {}) });
 
   const facetPanel = (
-    <Facets facets={data?.facets} filters={filters} onToggle={toggleFilter} inStock={inStock} onInStock={(v) => update({ inStock: v ? "1" : "" })} onClear={() => update({ f: "", inStock: "" })} />
+    <Facets facets={facets} filters={filters} onToggle={toggleFilter} inStock={inStock} onInStock={(v) => update({ inStock: v ? "1" : "" })} onClear={() => update({ f: "", inStock: "" })} />
   );
 
   return (
     <div className="bg-ink-50/50">
+      {transceivers && <PreviewBar />}
       <div className="border-b border-ink-100 bg-white">
         <div className="container-page pt-5">
           <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-xs text-ink-500">
@@ -155,8 +175,9 @@ export default function CatalogPage({ searchMode = false }) {
             )}
           </nav>
           {!searchMode && <div className="mt-4"><CategoryTabs active={rootSlug} counts={counts} /></div>}
+          {ranges.length > 0 && <CatalogIntro category={cat.category} ranges={ranges} q={q} onSearch={search} />}
           {!searchMode && root?.children?.length > 0 && (
-            <div className="flex gap-2 overflow-x-auto py-4" aria-label="Sub-categories">
+            <div className={`flex gap-2 overflow-x-auto py-4 ${transceivers ? "md:flex-wrap" : ""}`} aria-label="Sub-categories">
               <Chip to={`/catalog/${root.slug}`} active={slug === root.slug}>All {root.name}<Count n={root.totalProducts} /></Chip>
               {root.children.map((c) => (
                 <Chip key={c.slug} to={`/catalog/${c.slug}`} active={slug === c.slug}>{c.name}<Count n={c.totalProducts} /></Chip>
@@ -180,8 +201,9 @@ export default function CatalogPage({ searchMode = false }) {
       <div className="container-page grid gap-6 py-6 lg:grid-cols-[250px_1fr]">
         <aside className="hidden lg:block" aria-label="Filters">{facetPanel}</aside>
         <section className="min-w-0">
-          {!searchMode && cat && (
-            <div className="mb-4">
+          {!searchMode && cat && ranges.length === 0 && (
+            <div className={`mb-4 ${transceivers && cat.category.totalProducts ? "grid items-end gap-4 md:grid-cols-[1fr_minmax(0,22rem)]" : ""}`}>
+              <div>
               <h1 className="font-display text-2xl font-bold text-ink-900">{cat.category.name}</h1>
               {cat.category.shortDescription && <p className="mt-1 max-w-3xl text-sm text-ink-500">{cat.category.shortDescription}</p>}
               {!browse && families.length > 1 && (
@@ -194,6 +216,8 @@ export default function CatalogPage({ searchMode = false }) {
                   ))}
                 </div>
               )}
+              </div>
+              {transceivers && cat.category.totalProducts > 0 && <CatalogSearch value={q} onSearch={search} />}
             </div>
           )}
 
@@ -202,13 +226,15 @@ export default function CatalogPage({ searchMode = false }) {
               <button className="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-ink-200 px-3 py-1.5 text-sm font-semibold text-ink-700 lg:hidden" onClick={() => setMobileFilters(true)}>
                 <Icon name="SlidersHorizontal" className="h-4 w-4" /> Filters{activeChips.length ? ` (${activeChips.length})` : ""}
               </button>
-              {browse ? (
+              {browseRanges ? (
+                <span className="text-sm text-ink-600"><b className="text-ink-900">{ranges.length}</b> product ranges</span>
+              ) : browse ? (
                 <span className="text-sm text-ink-600">
                   <b className="text-ink-900">{isRoot ? cat.category.children.filter((c) => c.totalProducts > 0).length : cat.families.length}</b> {isRoot ? "product ranges" : "products"}
                   <span className="text-ink-400"> · {(cat.category.totalProducts ?? data?.total ?? 0).toLocaleString()} part numbers</span>
                 </span>
               ) : (
-                <span className="text-sm text-ink-600"><b className="text-ink-900">{loading && !data ? "…" : (data?.total ?? 0).toLocaleString()}</b> products</span>
+                <span className="text-sm text-ink-600"><b className="text-ink-900">{(loading && !data) || stale ? "…" : (data?.total ?? 0).toLocaleString()}</b> products</span>
               )}
             </div>
             <div className="flex items-center gap-2">
@@ -218,11 +244,17 @@ export default function CatalogPage({ searchMode = false }) {
                   <button aria-pressed={!browse} onClick={() => update({ all: "1" })} className={`focus-ring rounded-r-lg border-l border-ink-200 px-2.5 py-1.5 ${!browse ? "bg-brand-50 text-brand-700" : "text-ink-500 hover:text-ink-800"}`}>All part numbers</button>
                 </div>
               )}
+              {ranges.length > 0 && (
+                <div className="flex rounded-lg border border-ink-200 text-xs font-semibold" role="group" aria-label="Browse mode">
+                  <button aria-pressed={browseRanges} onClick={() => update({ all: "", q: "", f: "", inStock: "", sort: "" })} className={`focus-ring rounded-l-lg px-2.5 py-1.5 ${browseRanges ? "bg-brand-50 text-brand-700" : "text-ink-500 hover:text-ink-800"}`}>By range</button>
+                  <button aria-pressed={!browseRanges} onClick={() => update({ all: "1" })} className={`focus-ring rounded-r-lg border-l border-ink-200 px-2.5 py-1.5 ${!browseRanges ? "bg-brand-50 text-brand-700" : "text-ink-500 hover:text-ink-800"}`}>All products</button>
+                </div>
+              )}
               <label className="sr-only" htmlFor="sort">Sort</label>
               <select id="sort" value={sort} onChange={(e) => update({ sort: e.target.value === "relevance" ? "" : e.target.value })} className="rounded-lg border border-ink-200 bg-white px-2.5 py-1.5 text-sm text-ink-700">
                 {SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
               </select>
-              <div className={`${browse ? "hidden" : "flex"} rounded-lg border border-ink-200`} role="group" aria-label="View">
+              <div className={`${browse || browseRanges ? "hidden" : "flex"} rounded-lg border border-ink-200`} role="group" aria-label="View">
                 {["grid", "list"].map((v) => (
                   <button key={v} aria-pressed={view === v} onClick={() => update({ view: v === "grid" ? "" : v }, false)} className={`focus-ring px-2 py-1.5 ${view === v ? "bg-brand-50 text-brand-700" : "text-ink-400 hover:text-ink-700"}`} aria-label={`${v} view`}>
                     <Icon name={v === "grid" ? "LayoutGrid" : "List"} className="h-4 w-4" />
@@ -232,14 +264,20 @@ export default function CatalogPage({ searchMode = false }) {
             </div>
           </div>
 
-          {activeChips.length > 0 && (
+          {(activeChips.length > 0 || (transceivers && (q || inStock))) && (
             <div className="mb-3 flex flex-wrap items-center gap-1.5">
               {activeChips.map((c) => (
                 <button key={`${c.code}${c.v}`} onClick={() => toggleFilter(c.code, c.v)} className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-800">
                   {c.name}: {c.v} <Icon name="X" className="h-3 w-3" />
                 </button>
               ))}
-              <button onClick={() => update({ f: "", inStock: "" })} className="text-xs font-semibold text-ink-500 underline">Clear all</button>
+              {transceivers && inStock && (
+                <button onClick={() => update({ inStock: "" })} className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-800">In stock only <Icon name="X" className="h-3 w-3" /></button>
+              )}
+              {transceivers && q && (
+                <button onClick={() => search("")} className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-800">Search: {q} <Icon name="X" className="h-3 w-3" /></button>
+              )}
+              <button onClick={clearAll} className="text-xs font-semibold text-ink-500 underline">Clear all</button>
             </div>
           )}
 
@@ -249,29 +287,37 @@ export default function CatalogPage({ searchMode = false }) {
             </div>
           )}
 
+          {transceivers && !browseRanges && data?.search && (data.search.corrections.length > 0 || data.search.ignored.length > 0) && data.total > 0 && (
+            <p className="mb-3 text-sm text-ink-600">Showing results for <b>“{data.search.searchedFor}”</b></p>
+          )}
+
+          {browseRanges && <RangeGrid ranges={ranges} />}
           {browse && (isRoot ? <SubcategoryGrid subcategories={cat.category.children} families={cat.families} /> : <FamilyGrid families={cat.families} />)}
 
-          {!browse && !error && loading && !data && (
+          {!browse && !browseRanges && !error && loading && (!data || stale) && (
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">{Array.from({ length: 8 }).map((_, i) => <ProductCardSkeleton key={i} />)}</div>
           )}
 
-          {!browse && !error && data && data.items.length === 0 && (
-            <EmptyState searchMode={searchMode} q={q} slug={slug} hasFilters={activeChips.length > 0 || inStock} onClear={() => update({ f: "", inStock: "" })} />
+          {!browse && !browseRanges && !error && data && !stale && data.items.length === 0 && (
+            <EmptyState searchMode={searchMode} q={q} unpublished={slug === TRANSCEIVERS && !cat?.category?.totalProducts} hasFilters={activeChips.length > 0 || inStock || (transceivers && Boolean(q))} onClear={clearAll} />
           )}
 
-          {!browse && !error && data && data.items.length > 0 && (
+          {!browse && !browseRanges && !error && data && !stale && data.items.length > 0 && (
             <div className={`${loading ? "opacity-60" : ""} transition-opacity`}>
               {view === "list" ? (
-                <div className="overflow-hidden rounded-xl border border-ink-100">{data.items.map((p) => <ProductCard key={p.id} p={p} view="list" />)}</div>
+                <div className="overflow-hidden rounded-xl border border-ink-100">{data.items.map((p) => (p.transceiver ? <TransceiverCard key={p.id} p={p} view="list" /> : <ProductCard key={p.id} p={p} view="list" />))}</div>
               ) : (
-                <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
-                  {data.items.map((p) => <ProductCard key={p.id} p={p} onCompare={(x) => setCompare(toggleCompare(x))} compared={compare.some((c) => c.slug === p.slug)} />)}
+                <div className={data.items.some((p) => p.transceiver) ? "grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3" : "grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4"}>
+                  {data.items.map((p) => {
+                    const Card = p.transceiver ? TransceiverCard : ProductCard;
+                    return <Card key={p.id} p={p} onCompare={(x) => setCompare(toggleCompare(x))} compared={compare.some((c) => c.slug === p.slug)} />;
+                  })}
                 </div>
               )}
             </div>
           )}
 
-          {!browse && pages > 1 && (
+          {!browse && !browseRanges && pages > 1 && (
             <nav className="mt-6 flex items-center justify-center gap-1" aria-label="Pagination">
               <PageBtn disabled={page <= 1} onClick={() => update({ page: page - 1 }, false)} label="Previous"><Icon name="ChevronLeft" className="h-4 w-4" /></PageBtn>
               {pageList(page, pages).map((p, i) =>
@@ -304,7 +350,7 @@ export default function CatalogPage({ searchMode = false }) {
           <div className="container-page flex flex-wrap items-center justify-between gap-2 py-2.5">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <b className="text-ink-800">Compare ({compare.length}/{MAX_COMPARE})</b>
-              {compare.map((c) => <span key={c.slug} className="rounded border border-ink-200 px-2 py-0.5 font-mono">{c.sku}</span>)}
+              {compare.map((c) => <span key={c.slug} className="rounded border border-ink-200 px-2 py-0.5 font-mono">{c.sku || c.name}</span>)}
             </div>
             <div className="flex gap-2">
               <button onClick={clearCompare} className="rounded-lg border border-ink-200 px-3 py-1.5 text-xs font-semibold text-ink-600">Clear</button>
@@ -391,8 +437,8 @@ function Facets({ facets, filters, onToggle, inStock, onInStock, onClear }) {
   );
 }
 
-function EmptyState({ searchMode, q, slug, hasFilters, onClear }) {
-  const isTransceivers = slug === "optical-transceivers";
+function EmptyState({ searchMode, q, unpublished, hasFilters, onClear }) {
+  const isTransceivers = unpublished; // nothing published yet: point visitors to the overview page and a quotation
   return (
     <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-ink-200 bg-white px-6 py-14 text-center">
       <Icon name={isTransceivers ? "Zap" : "SearchX"} className="h-10 w-10 text-brand-600" />
@@ -407,6 +453,7 @@ function EmptyState({ searchMode, q, slug, hasFilters, onClear }) {
       <div className="flex gap-2">
         {hasFilters && <button onClick={onClear} className="rounded-lg border border-ink-200 px-4 py-2 text-sm font-semibold text-ink-700">Clear filters</button>}
         <Link to={`/contact?subject=${encodeURIComponent(isTransceivers ? "Optical transceiver quote request" : `Product enquiry${q ? `: ${q}` : ""}`)}`} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white">Request a Quote</Link>
+        {isTransceivers && <Link to="/products/fiber-optics/transceivers-aoc-dac" className="rounded-lg border border-ink-200 px-4 py-2 text-sm font-semibold text-ink-700 hover:border-brand-300 hover:text-brand-700">Transceivers &amp; AOC/DAC overview</Link>}
       </div>
     </div>
   );

@@ -8,6 +8,8 @@ const storage = require("../core/storage.js");
 const { query } = require("../core/db.js");
 const audit = require("../core/audit.js");
 const { ah, badRequest, notFound } = require("../core/errors.js");
+const { can } = require("../core/rbac.js");
+const catalog = require("../modules/catalog/catalogRepo.js");
 
 const router = express.Router();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -53,6 +55,18 @@ async function storeResume(dataUrl, fileName) {
   return { key, mime, bytes: buf.length };
 }
 
+/**
+ * Product the enquiry is about, read from the catalog (never from the request).
+ * Drafts resolve only for staff who can preview them.
+ */
+async function enquiryProduct(slug, user) {
+  const preview = (await can(user, "admin.access")) && (await can(user, "catalog.read"));
+  const p = await catalog.productDetail(String(slug).slice(0, 190), { preview });
+  if (!p) throw badRequest("This product is no longer listed. Please use the contact form and tell us what you need.");
+  const specs = p.transceiver ? p.transceiver.specs.map((s) => ({ label: s.label, value: s.value })) : p.attributes.map((a) => ({ label: a.name, value: a.value }));
+  return { id: p.id, slug: p.slug, name: p.name, partNumber: p.sku, category: p.category.name, status: p.status, specs, note: p.transceiver ? p.transceiver.compatibility.warning : null };
+}
+
 router.post(
   "/",
   submitLimiter,
@@ -64,6 +78,8 @@ router.post(
     if (!name) throw badRequest("Please enter your name.");
     if (!email || !EMAIL_RE.test(email)) throw badRequest("Enter a valid email address.");
 
+    const product = type === "enquiry" && req.body.productSlug ? await enquiryProduct(req.body.productSlug, req.user) : null;
+
     const resumeFileName = String(req.body.resumeFileName || "").trim().slice(0, 255);
     const stored = type === "career" ? await storeResume(req.body.resumeDataUrl, resumeFileName) : null;
 
@@ -73,7 +89,8 @@ router.post(
       company: String(req.body.company || "").trim().slice(0, 200),
       email,
       phone: String(req.body.phone || "").trim().slice(0, 40),
-      category: String(req.body.category || "").trim().slice(0, 200),
+      category: product ? product.category : String(req.body.category || "").trim().slice(0, 200),
+      product,
       message: String(req.body.message || "").trim().slice(0, 10000),
       page: String(req.body.page || "").trim().slice(0, 500),
       resumeFileName,
