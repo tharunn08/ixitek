@@ -187,13 +187,15 @@ async function saveAttributes(conn, productId, row, attrIds) {
 
 async function saveConfirmations(conn, productId, row, hasPartNumber) {
   const known = new Map((await query("SELECT field_code, status FROM product_confirmations WHERE product_id = :p", { p: productId }, conn)).map((c) => [c.field_code, c.status]));
+  // Supply confirmed by management (recorded with a note) is not undone by a file that still carries the old remark.
+  const reopen = "confirmed_by IS NULL AND NOT (field_code = 'supply' AND confirmed_value IS NOT NULL)";
   for (const c of row.confirmations) {
     if (c.code === "part_number" && hasPartNumber) continue; // an assigned part number is never taken back
     // Confirmed by staff: stays confirmed. Confirmed by an earlier file (no confirmed_by) and TBC again now: reopened.
     await query(
       `INSERT INTO product_confirmations (product_id, field_code, label, source_value, blocks_publish, sort_order) VALUES (:p, :c, :l, :v, :b, :s)
        ON DUPLICATE KEY UPDATE label = VALUES(label), source_value = VALUES(source_value), blocks_publish = VALUES(blocks_publish), sort_order = VALUES(sort_order),
-         status = IF(confirmed_by IS NULL, 'pending', status), confirmed_value = IF(confirmed_by IS NULL, NULL, confirmed_value)`,
+         status = IF(${reopen}, 'pending', status), confirmed_value = IF(${reopen}, NULL, confirmed_value)`,
       { p: productId, c: c.code, l: c.label, v: c.sourceValue.slice(0, 1000), b: c.blocks ? 1 : 0, s: c.sort },
       conn
     );

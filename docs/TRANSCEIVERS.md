@@ -44,7 +44,7 @@ When management approves it, drafts can go live before every value is confirmed.
 
 - Customers see the confirmed specifications, "Part number on request" and "Request Pricing". A missing cable length, connector or wavelength is shown as "On request". The TBC values themselves are never sent to the browser.
 - The product cannot be ordered online and shows no price until its open values are confirmed, even if a price is already entered.
-- Products marked "confirm supply" stay hidden.
+- Products marked "confirm supply" stay hidden until supply is confirmed. For 1.6T 2xSR4 and 1.6T 2xLR4 this was done in migration `0016_publish_confirmed_variants.sql`.
 - Importing an updated CSV fills in the values. The products stay published and keep their address.
 
 To hide one product again, set its status to draft in the product editor.
