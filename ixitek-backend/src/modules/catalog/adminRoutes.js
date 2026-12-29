@@ -152,6 +152,7 @@ router.get(
         sourceRef: p.source_ref, createdAt: p.created_at, updatedAt: p.updated_at, deletedAt: p.deleted_at,
         attributes: attrs.map((a) => ({ code: a.code, name: a.name, value: a.value_text, source: a.source })),
         images: images.map((i) => ({ id: String(i.id), url: i.url, alt: i.alt, isPrimary: Boolean(i.is_primary), status: i.status, httpStatus: i.http_status, checkedAt: i.checked_at })),
+        representativeImage: images.length ? null : (await require("./catalogRepo.js").imagesFor([Number(p.id)])).get(Number(p.id)) || null,
         families: families.map((f) => ({ id: String(f.id), name: f.name, isPrimary: Boolean(f.is_primary) })),
         relations: relations.map((r) => ({ type: r.relation_type, productId: String(r.related_product_id), sku: r.sku })),
         pricing: {

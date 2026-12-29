@@ -7,6 +7,7 @@ import { Icon } from "../../../lib/icons.jsx";
 import { Availability, CartButtons, Price, isPurchasable } from "../ProductCard.jsx";
 import { PartNumber, PlatformWarning } from "./parts.jsx";
 
+// On cards only a missing cable length is called out; the product page lists every value available on request.
 const CARD_SPECS = ["form_factor", "data_rate", "reach_distance", "length_label", "fiber_mode", "connector"];
 
 export default function TransceiverCard({ p, view = "grid", onCompare, compared }) {
@@ -19,7 +20,7 @@ export default function TransceiverCard({ p, view = "grid", onCompare, compared 
     <article data-testid="transceiver-card" className={`group flex min-w-0 bg-white ${list ? "flex-col gap-4 border-b border-ink-100 p-4 last:border-0 md:flex-row" : "flex-col overflow-hidden rounded-xl border border-ink-100 transition-shadow hover:shadow-[var(--shadow-card-hover)]"}`}>
       {p.image && (
         <Link to={href} className={`focus-ring block ${list ? "w-28 shrink-0 rounded-lg border border-ink-100" : "border-b border-ink-100"}`}>
-          <ProductImage image={p.image} alt={p.name} ratio={list ? "aspect-square" : "aspect-[16/9]"} />
+          <ProductImage image={p.image} alt={p.name} ratio={list ? "aspect-square" : "aspect-[16/9]"} sizes={list ? "112px" : "(min-width: 1280px) 25vw, (min-width: 640px) 45vw, 92vw"} />
         </Link>
       )}
       <div className={`flex min-w-0 flex-1 flex-col gap-3 ${list ? "" : "p-4"}`}>
@@ -32,10 +33,10 @@ export default function TransceiverCard({ p, view = "grid", onCompare, compared 
           <div className="mt-1"><PartNumber sku={p.sku} className="text-xs" /></div>
         </div>
         <dl className={`grid gap-x-6 text-[13px] ${list ? "sm:grid-cols-2" : ""}`}>
-          {CARD_SPECS.map((code) => t.specs.find((s) => s.code === code)).filter(Boolean).map((s) => (
+          {CARD_SPECS.map((code) => t.specs.find((s) => s.code === code) || (code === "length_label" && t.onRequest.find((s) => s.code === code))).filter(Boolean).map((s) => (
             <div key={s.code} className="flex justify-between gap-3 border-b border-ink-100 py-1.5">
               <dt className="shrink-0 text-ink-500">{s.label}</dt>
-              <dd className="text-right font-medium text-ink-800">{s.value}</dd>
+              <dd className={`text-right font-medium ${s.value ? "text-ink-800" : "text-ink-500"}`}>{s.value || "On request"}</dd>
             </div>
           ))}
         </dl>

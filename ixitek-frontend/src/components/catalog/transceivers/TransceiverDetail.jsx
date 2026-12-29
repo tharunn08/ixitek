@@ -69,7 +69,8 @@ export default function TransceiverDetail({ p, compared, onCompare }) {
 
             {p.images.length > 0 && (
               <div className="mt-6">
-                <div className="rounded-xl border border-ink-100"><ProductImage key={p.images[img]?.url} image={p.images[img]} alt={p.name} priority ratio="aspect-[16/9]" /></div>
+                <div className="rounded-xl border border-ink-100"><ProductImage key={p.images[img]?.url} image={p.images[img]} alt={p.images[img]?.alt || p.name} priority ratio="aspect-[16/9]" sizes="(min-width: 1024px) 55vw, 92vw" /></div>
+                {p.images[img]?.representative && <p className="mt-2 text-xs text-ink-500">Representative image. The supplied product may look different.</p>}
                 {p.images.length > 1 && (
                   <div className="mt-2 flex gap-2 overflow-x-auto">
                     {p.images.map((im, i) => (
@@ -80,7 +81,7 @@ export default function TransceiverDetail({ p, compared, onCompare }) {
               </div>
             )}
 
-            <Table title="Specifications" rows={[["Part number", p.sku], ...t.specs.map((s) => [s.label, s.value]), ...p.specifications.map((s) => [s.label, s.value]), ["Country of origin", p.countryOfOrigin], ["HS code", p.hsCode], ["Weight", p.weightKg && `${Number(p.weightKg)} kg`], ["Warranty", p.warrantyMonths && `${p.warrantyMonths} months`]]} />
+            <Table title="Specifications" rows={[["Part number", p.sku || "On request"], ...t.specs.map((s) => [s.label, s.value]), ...t.onRequest.map((s) => [s.label, "On request"]), ...p.specifications.map((s) => [s.label, s.value]), ["Country of origin", p.countryOfOrigin], ["HS code", p.hsCode], ["Weight", p.weightKg && `${Number(p.weightKg)} kg`], ["Warranty", p.warrantyMonths && `${p.warrantyMonths} months`]]} />
             {t.specs.some((s) => s.code === "heatsink") && (
               <p className="mt-2 text-xs leading-relaxed text-ink-500">IHS (finned) and RHS (flat-top) versions are not interchangeable. Check which heatsink your host accepts before ordering.</p>
             )}

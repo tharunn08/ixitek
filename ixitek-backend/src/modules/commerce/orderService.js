@@ -12,6 +12,7 @@ const landed = require("../intl/landedCost.js");
 const inventory = require("../inventory/inventoryService.js");
 const gst = require("../intl/gst.js");
 const { badRequest, conflict, notFound, forbidden } = require("../../core/errors.js");
+const { publicSku } = require("../catalog/transceivers/enquiryOnly.js");
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -208,7 +209,7 @@ async function insertOrder(conn, { est, lines, customer, input, source = "web", 
       `INSERT INTO order_items (order_id, product_id, sku, name, attributes_json, hs_code, qty, unit_price, discount, line_total, unit_price_usd, gst_taxable_value, gst_rate, cgst, sgst, igst)
        VALUES (:o, :p, :sku, :name, :attrs, :hs, :qty, :unit, :disc, :total, :usd, :gt, :gr, :cg, :sg, :ig)`,
       {
-        o: orderId, p: p.id, sku: l.sku || p.sku, name: l.name || p.name, attrs: JSON.stringify(attrs), hs: (e && e.hsCode) || l.hsCode || null, qty: l.qty, unit, disc: l.discount || 0, total: lineTotal, usd: D(unit).div(est.currency.rate).toFixed(4),
+        o: orderId, p: p.id, sku: l.sku || publicSku(p.sku) || "", name: l.name || p.name, attrs: JSON.stringify(attrs), hs: (e && e.hsCode) || l.hsCode || null, qty: l.qty, unit, disc: l.discount || 0, total: lineTotal, usd: D(unit).div(est.currency.rate).toFixed(4),
         gt: gl ? gl.taxable : null, gr: gl ? gl.ratePct : null, cg: gl ? gl.cgst : null, sg: gl ? gl.sgst : null, ig: gl ? gl.igst : null,
       },
       conn

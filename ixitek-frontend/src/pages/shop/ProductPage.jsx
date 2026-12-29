@@ -97,7 +97,7 @@ export default function ProductPage() {
 
   // Structured data built only from real catalog fields.
   useEffect(() => {
-    if (!p || !p.sku) return undefined; // drafts without a part number get no structured data
+    if (!p || !p.sku) return undefined; // products without a part number get theirs from the server only
     // The server already rendered this product's JSON-LD on a direct visit — don't duplicate it.
     if ([...document.querySelectorAll('script[type="application/ld+json"]')].some((x) => x.textContent.includes(`"sku":${JSON.stringify(p.sku)}`))) return undefined;
     const el = document.createElement("script");

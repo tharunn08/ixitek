@@ -20,8 +20,8 @@ export default function ProductImage({ image, alt, className = "", priority = fa
       {state !== "error" && image?.url && (
         <img
           src={original ? image.url : optimised(image.id, 640)}
-          srcSet={original ? undefined : WIDTHS.map((w) => `${optimised(image.id, w)} ${w}w`).join(", ")}
-          sizes={original ? undefined : sizes}
+          srcSet={original ? image.srcSet : WIDTHS.map((w) => `${optimised(image.id, w)} ${w}w`).join(", ")}
+          sizes={original && !image.srcSet ? undefined : sizes}
           alt={alt || image.alt || ""}
           width={image.width || 600}
           height={image.height || 600}

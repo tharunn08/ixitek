@@ -119,7 +119,12 @@ export default function ProductEdit() {
                   </div>
                 </div>
               ))}
-              {!p.images.length && <span className="text-sm text-ink-400">No image — storefront shows the IXITEK fallback.</span>}
+              {!p.images.length && (p.representativeImage ? (
+                <div className="w-64 rounded-lg border border-ink-100 p-2">
+                  <img src={p.representativeImage.url} alt={p.representativeImage.alt} loading="lazy" className="w-full rounded" />
+                  <span className="mt-1 block text-xs text-ink-500">Representative image, shown until a product photo is added.</span>
+                </div>
+              ) : <span className="text-sm text-ink-400">No image — storefront shows the IXITEK fallback.</span>)}
             </div>
           </Card>
         </div>

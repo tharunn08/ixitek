@@ -1,5 +1,6 @@
 // Admin → Catalog → Transceivers: import the transceiver CSV, see what is
-// still to be confirmed for each product, preview the catalog and publish.
+// still to be confirmed for each product, preview the catalog and publish,
+// either fully confirmed or, once approved, on an enquiry basis.
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiFetch } from "../../../lib/api.js";
@@ -44,7 +45,7 @@ export default function Transceivers() {
       <PageHeader
         icon="Zap"
         title="Transceivers"
-        subtitle="Products are imported as drafts. A draft can be published once its part number and every value marked TBC are confirmed. Price and availability may stay open: customers then see “Request Pricing” and “Lead time on request”."
+        subtitle="Products are imported as drafts. Publish a product once its part number and every value marked TBC are confirmed, or earlier as enquiry-only when that is approved. Price and availability may stay open."
         actions={
           <>
             <a href="/catalog/optical-transceivers?preview=1" target="_blank" rel="noreferrer"><Btn icon="Eye">Preview catalog</Btn></a>
@@ -55,14 +56,16 @@ export default function Transceivers() {
       {msg && <Notice tone="green" icon="CheckCircle2">{msg}</Notice>}
       <ErrorBanner onRetry={list.error ? list.reload : undefined}>{err || list.error}</ErrorBanner>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Stat label="Products" value={num(s?.products)} />
         <Stat label="Ranges" value={num(s?.ranges)} />
         <Stat label="Published" value={num(s?.published)} tone="green" />
+        <Stat label="Enquiry-only" value={num(s?.enquiryOnly)} />
         <Stat label="Ready to publish" value={num(s?.ready)} tone="blue" />
         <Stat label="No part number" value={num(s?.withoutPartNumber)} tone="amber" />
       </div>
 
+      {can("catalog.write") && s?.enquiryReady > 0 && <EnquiryOnlyCard items={items} onDone={(m) => (setMsg(m), list.reload())} />}
       {can("catalog.import") && <ImportCard onDone={(m) => (setMsg(m), list.reload())} />}
 
       <div className="flex flex-col gap-2 md:flex-row">
@@ -81,8 +84,8 @@ export default function Transceivers() {
           { key: "range", label: "Range", render: (r) => <span className="whitespace-nowrap text-xs text-ink-500">{r.range}</span> },
           { key: "name", label: "Product", render: (r) => <span className="block max-w-md font-medium text-ink-800">{r.name}<span className="block text-xs font-normal text-ink-500">{r.subRange}</span></span> },
           { key: "pn", label: "Part number", render: (r) => (r.partNumber ? <span className="font-mono text-xs font-semibold text-ink-900">{r.partNumber}</span> : <Pill tone="amber">TBC</Pill>) },
-          { key: "pending", label: "To confirm before publishing", render: (r) => <span className="block max-w-sm text-xs text-ink-600">{r.pending.filter((x) => x.blocksPublish).map((x) => x.label).join(", ") || "Nothing"}</span> },
-          { key: "status", label: "Status", render: (r) => <Pill tone={r.status === "active" ? "green" : r.ready ? "blue" : "gray"}>{r.ready ? "ready" : r.status.replace(/_/g, " ")}</Pill> },
+          { key: "pending", label: "Still to confirm", render: (r) => <span className="block max-w-sm text-xs text-ink-600">{r.pending.filter((x) => x.blocksPublish).map((x) => x.label).join(", ") || "Nothing"}</span> },
+          { key: "status", label: "Status", render: (r) => <Pill tone={r.enquiryOnly ? "amber" : r.status === "active" ? "green" : r.ready ? "blue" : "gray"}>{r.enquiryOnly ? "enquiry-only" : r.ready ? "ready" : r.status.replace(/_/g, " ")}</Pill> },
         ]}
       />
     </div>
@@ -163,6 +166,43 @@ function ImportCard({ onDone }) {
   );
 }
 
+/** Publish drafts that still have open values, for customers to enquire about. */
+function EnquiryOnlyCard({ items, onDone }) {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const ready = items.filter((i) => i.enquiryReady);
+  const held = items.filter((i) => i.pending.some((p) => p.code === "supply") && !["active", "coming_soon"].includes(i.status));
+
+  async function publish() {
+    if (!window.confirm(`Publish ${plural(ready.length, "product")} as enquiry-only? Customers will see ${ready.length === 1 ? `${ready[0].name}` : "them"} immediately.`)) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const r = await apiFetch(`${API}/publish-enquiry-only`, { method: "POST", body: { ids: ready.map((i) => i.id), note } });
+      onDone(`${plural(r.published, "product")} published as enquiry-only.`);
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title="Publish as enquiry-only">
+      <div className="flex flex-col gap-3 text-sm">
+        <p className="max-w-3xl text-ink-600">Customers see the confirmed specifications, “Part number on request” and “Request Pricing”, and can send an enquiry. Values marked TBC stay hidden, and nothing can be ordered online. Import an updated CSV later to fill in the rest; the products stay published.</p>
+        {held.length > 0 && <p className="text-ink-600">Stays hidden until supply is confirmed: {held.map((i) => i.subRange).join(", ")}.</p>}
+        <ErrorBanner>{err}</ErrorBanner>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input className={`${inputCls} sm:w-96`} aria-label="Approved by" placeholder="Approved by (name, date)" value={note} onChange={(e) => setNote(e.target.value)} />
+          <Btn variant="primary" icon={busy ? "Loader2" : "Check"} disabled={busy || note.trim().length < 3} onClick={publish}>Publish {plural(ready.length, "product")} as enquiry-only</Btn>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 /** Product editor card: open values with a field to confirm each one. */
 export function ConfirmationsCard({ product, onChange }) {
   const { can } = useAdminAuth();
@@ -189,7 +229,7 @@ export function ConfirmationsCard({ product, onChange }) {
   }
 
   return (
-    <Card title="Values to confirm" actions={blocking ? <Pill tone="amber">{num(blocking)} before publishing</Pill> : <Pill tone="green">can be published</Pill>}>
+    <Card title="Values to confirm" actions={blocking ? <Pill tone="amber">{num(blocking)} {["draft", "review"].includes(product.status) ? "before publishing" : "still open, enquiry-only"}</Pill> : <Pill tone="green">{["draft", "review"].includes(product.status) ? "can be published" : "all confirmed"}</Pill>}>
       <div className="flex flex-col gap-3">
         <ErrorBanner>{err}</ErrorBanner>
         <ul className="flex flex-col divide-y divide-ink-100">

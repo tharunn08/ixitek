@@ -4,7 +4,7 @@ The transceiver catalogue uses the same product database, storefront, enquiry in
 
 ## First load
 
-1. Deploy. Migration `0014_transceivers.sql` runs automatically on start. It only adds tables and nullable columns, and a verified backup is taken first.
+1. Deploy. Migrations `0014_transceivers.sql` and `0015_transceiver_enquiry_only.sql` run automatically on start. They only add tables and nullable columns, and a verified backup is taken first.
 2. Open **Admin → Catalog → Transceivers** and choose the CSV. The page shows how many products are new, changed or invalid before anything is written.
 3. Select **Import**. All products are created as drafts. Customers do not see them.
 4. Select **Preview catalog** to see the full catalogue as signed-in staff.
@@ -38,6 +38,21 @@ Then select **Publish ready** on the Transceivers page, or set the product's sta
 
 If a later file marks a published value as TBC again, that product goes back to draft. Values that staff confirmed in the admin panel are kept.
 
+### Publishing as enquiry-only
+
+When management approves it, drafts can go live before every value is confirmed. On **Admin → Catalog → Transceivers**, enter who approved it under **Publish as enquiry-only** and publish. The approval is kept in the audit log.
+
+- Customers see the confirmed specifications, "Part number on request" and "Request Pricing". A missing cable length, connector or wavelength is shown as "On request". The TBC values themselves are never sent to the browser.
+- The product cannot be ordered online and shows no price until its open values are confirmed, even if a price is already entered.
+- Products marked "confirm supply" stay hidden.
+- Importing an updated CSV fills in the values. The products stay published and keep their address.
+
+To hide one product again, set its status to draft in the product editor.
+
+## Product images
+
+The images in `ixitek-frontend/public/images/transceivers` are our own 3D renders, not photographs. They match the form factor, connector and heatsink of each product, and the product page labels them as representative. `images.json` lists the available files; the file name is the `Range` and `Sub-range` in URL form. An image registered for a product in `product_images` replaces the render.
+
 **Price and availability** may stay open. Customers then see "Request Pricing" and "Lead time on request". Enter a price in the product's Pricing panel (stored in USD, converted for display) and stock under Inventory. Products with a price use the normal cart.
 
 ## Where things are
@@ -46,6 +61,8 @@ If a later file marks a published value as TBC again, that product goes back to 
 |---|---|
 | CSV rules, filter groups, NVIDIA wording | `ixitek-backend/src/modules/catalog/transceivers/parse.js` |
 | Import, confirmation, publishing | `ixitek-backend/src/modules/catalog/transceivers/service.js` |
+| Rules for enquiry-only products | `ixitek-backend/src/modules/catalog/transceivers/enquiryOnly.js` |
+| Representative images | `ixitek-backend/src/modules/catalog/transceivers/images.js`, `images.json` |
 | Admin API | `ixitek-backend/src/modules/catalog/transceivers/routes.js` |
 | Staff preview API | `previewRouter` in `ixitek-backend/src/modules/catalog/publicRoutes.js` |
 | Range cards, product cards, product page | `ixitek-frontend/src/components/catalog/transceivers/` |

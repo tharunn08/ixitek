@@ -39,6 +39,8 @@ router.post(
 
 router.post("/publish-ready", requirePermission("catalog.write"), ah(async (req, res) => res.json(await svc.publishReady({ req }))));
 
+router.post("/publish-enquiry-only", requirePermission("catalog.write"), ah(async (req, res) => res.json(await svc.publishEnquiryOnly({ ids: req.body.ids, note: req.body.note, req }))));
+
 router.get("/:id/confirmations", ah(async (req, res) => res.json({ confirmations: await svc.confirmationsFor(req.params.id) })));
 router.put(
   "/:id/confirmations/:field",

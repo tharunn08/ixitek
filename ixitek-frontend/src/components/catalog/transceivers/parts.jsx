@@ -16,7 +16,7 @@ export function PlatformWarning({ text, size = "md" }) {
 }
 
 export function PartNumber({ sku, className = "" }) {
-  return sku ? <span className={`font-mono text-ink-500 ${className}`}>#{sku}</span> : <span className={`text-ink-500 ${className}`}>Part number to be confirmed</span>;
+  return sku ? <span className={`font-mono text-ink-500 ${className}`}>#{sku}</span> : <span className={`text-ink-500 ${className}`}>Part number on request</span>;
 }
 
 /** Shown to staff who may see drafts: switches the preview on and off for this tab. */

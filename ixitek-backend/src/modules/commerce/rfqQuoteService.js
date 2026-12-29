@@ -12,6 +12,7 @@ const landed = require("../intl/landedCost.js");
 const orders = require("./orderService.js");
 const gst = require("../intl/gst.js");
 const { badRequest, conflict, notFound } = require("../../core/errors.js");
+const { publicSku } = require("../catalog/transceivers/enquiryOnly.js");
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const s = (v, n) => String(v || "").trim().slice(0, n);
@@ -45,7 +46,7 @@ async function createRfq(req, body, { source = "web", fileIds = [] } = {}) {
       if (!target || !target.isFinite() || target.isNegative()) throw badRequest("Target price must be a positive number.");
       target = target.toFixed(4);
     }
-    cleaned.push({ productId: product ? product.id : null, sku: product ? product.sku : s(it.sku, 100), description: s(it.description, 500) || (product ? product.name : ""), qty, target });
+    cleaned.push({ productId: product ? product.id : null, sku: product ? publicSku(product.sku) || "" : s(it.sku, 100), description: s(it.description, 500) || (product ? product.name : ""), qty, target });
   }
   let requiredDate = null;
   if (body.requiredDate) {
@@ -120,7 +121,7 @@ async function priceVersion({ lines, country, currency, incoterm, method, charge
     if (unit === null) {
       if (!product) throw badRequest(`Enter a unit price for ${l.sku || "the custom line"}.`);
       const calc = await require("../pricing/pricingService.js").calculate(product.id, { country, currency: cur.code, qty });
-      if (calc.sellingPriceUsd === null) throw badRequest(`${product.sku} has no configured price — enter a unit price.`);
+      if (calc.sellingPriceUsd === null) throw badRequest(`${publicSku(product.sku) || product.name} has no configured price — enter a unit price.`);
       unit = D(calc.sellingPriceUsd).times(cur.rate).toDecimalPlaces(4);
     }
     if (!unit.isFinite() || unit.isNegative()) throw badRequest("Unit prices must be positive.");
@@ -131,7 +132,7 @@ async function priceVersion({ lines, country, currency, incoterm, method, charge
     const lineTotal = gross.minus(lineDiscount);
     subtotal = subtotal.plus(gross);
     discount = discount.plus(lineDiscount);
-    out.push({ productId: product ? product.id : null, sku: product ? product.sku : s(l.sku, 100), description: s(l.description, 500) || (product ? product.name : ""), qty, unitPrice: unit.toFixed(4), discountPct: dPct.toFixed(3), lineTotal: lineTotal.toFixed(cur.decimals), leadTime: s(l.leadTime, 100) });
+    out.push({ productId: product ? product.id : null, sku: product ? publicSku(product.sku) || "" : s(l.sku, 100), description: s(l.description, 500) || (product ? product.name : ""), qty, unitPrice: unit.toFixed(4), discountPct: dPct.toFixed(3), lineTotal: lineTotal.toFixed(cur.decimals), leadTime: s(l.leadTime, 100) });
     if (product) catalogLines.push({ productId: product.id, qty });
   }
   // Charges: explicit values entered by sales win; otherwise the landed-cost estimate for catalog lines.

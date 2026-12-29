@@ -8,7 +8,7 @@ export default function RangeGrid({ ranges }) {
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="range-grid">
       {ranges.map((r) => (
         <article key={r.slug} className="flex flex-col rounded-xl border border-ink-100 bg-white transition-shadow hover:shadow-[0_12px_32px_-16px_rgba(15,37,84,0.35)]">
-          {r.imageUrl && <Link to={`/catalog/${r.slug}`} className="focus-ring block border-b border-ink-100 p-3"><ProductImage image={{ url: r.imageUrl }} alt={r.name} ratio="aspect-[16/9]" /></Link>}
+          {r.image && <Link to={`/catalog/${r.slug}`} tabIndex={-1} aria-hidden="true" className="block overflow-hidden rounded-t-xl border-b border-ink-100"><ProductImage image={r.image} alt="" ratio="aspect-[2/1]" sizes="(min-width: 1280px) 25vw, (min-width: 640px) 45vw, 92vw" /></Link>}
           <div className="flex flex-1 flex-col p-4">
             <Link to={`/catalog/${r.slug}`} className="focus-ring flex items-baseline justify-between gap-3 rounded">
               <h2 className="font-display text-base font-bold text-ink-900 hover:text-brand-700">{r.name}</h2>

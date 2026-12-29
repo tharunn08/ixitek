@@ -48,7 +48,7 @@ export default function ComparePage() {
                 </td>
               ))}
             </tr>
-            <Row label="Part number">{items.map((p) => <span key={p.slug} className="font-mono text-xs">{p.sku || "To be confirmed"}</span>)}</Row>
+            <Row label="Part number">{items.map((p) => <span key={p.slug} className="font-mono text-xs">{p.sku || "On request"}</span>)}</Row>
             <Row label="Price">{items.map((p) => <Price key={p.slug} price={p.price} />)}</Row>
             <Row label="Availability">{items.map((p) => <Availability key={p.slug} a={p.availability} />)}</Row>
             <Row label="Buy">

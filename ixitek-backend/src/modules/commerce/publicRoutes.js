@@ -10,6 +10,7 @@ const storage = require("../../core/storage.js");
 const cart = require("./cartService.js");
 const orders = require("./orderService.js");
 const rq = require("./rfqQuoteService.js");
+const { publicSku } = require("../catalog/transceivers/enquiryOnly.js");
 const { parseXlsx, parseCsvBuffer } = require("../import/parser.js");
 const { ah, badRequest, notFound, forbidden } = require("../../core/errors.js");
 const { paging, meta } = require("../../core/paging.js");
@@ -155,7 +156,7 @@ router.get(
       `SELECT p.id, p.sku, p.slug, p.name, w.created_at FROM wishlists w JOIN products p ON p.id = w.product_id AND p.deleted_at IS NULL WHERE w.user_id = :u ORDER BY w.created_at DESC`,
       { u: req.user.id }
     );
-    res.json({ items: rows.map((r) => ({ productId: String(r.id), sku: r.sku, slug: r.slug, name: r.name, addedAt: r.created_at })) });
+    res.json({ items: rows.map((r) => ({ productId: String(r.id), sku: publicSku(r.sku), slug: r.slug, name: r.name, addedAt: r.created_at })) });
   })
 );
 router.post(

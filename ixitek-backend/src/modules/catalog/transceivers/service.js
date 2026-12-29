@@ -5,7 +5,8 @@
 //  • Re-importing an updated file updates the same records; products missing
 //    from the file are reported and kept.
 //  • Values edited or confirmed by staff are never overwritten by an import.
-//  • A product can only be published once every blocking value is confirmed.
+//  • A product can only be published once every blocking value is confirmed,
+//    or when staff approve it as enquiry-only (see publishEnquiryOnly).
 const { query, queryText, one, tx, json } = require("../../../core/db.js");
 const audit = require("../../../core/audit.js");
 const { badRequest, notFound, conflict } = require("../../../core/errors.js");
@@ -222,16 +223,21 @@ async function confirmationsFor(productId) {
   return rows.map(confirmationJson);
 }
 
-/** Blocking values that are still open. */
+/** Open values that keep the product hidden. For enquiry-only products that is just the supply confirmation. */
 async function blockers(productId, conn = null) {
-  const rows = await query("SELECT label FROM product_confirmations WHERE product_id = :p AND status = 'pending' AND blocks_publish = 1 ORDER BY sort_order", { p: productId }, conn);
+  const rows = await query(
+    `SELECT c.label FROM product_confirmations c LEFT JOIN product_transceiver_details d ON d.product_id = c.product_id
+      WHERE c.product_id = :p AND c.status = 'pending' AND c.blocks_publish = 1 AND (COALESCE(d.enquiry_only, 0) = 0 OR c.field_code = 'supply') ORDER BY c.sort_order`,
+    { p: productId },
+    conn
+  );
   return rows.map((r) => r.label);
 }
 
 /** Throws unless the product may be shown to customers. Products without confirmations are unaffected. */
 async function assertPublishable(productId, conn = null) {
   const open = await blockers(productId, conn);
-  if (open.length) throw conflict(`This product cannot be published yet. Still to be confirmed: ${open.join(", ")}.`, { pending: open });
+  if (open.length) throw conflict(`This product cannot be published yet. Still to be confirmed: ${open.join(", ")}. It can be published as enquiry-only from Catalog → Transceivers once that is approved.`, { pending: open });
 }
 
 /** A range becomes visible with its first published product. */
@@ -298,18 +304,55 @@ async function publishReady({ req }) {
   return { published };
 }
 
+/**
+ * Publish drafts on an enquiry basis while values are still open. Customers see
+ * the confirmed specifications, "Part number on request" and "Request Pricing";
+ * nothing unconfirmed is shown and the product cannot be ordered online.
+ * Products whose supply is not confirmed stay hidden. `note` records who
+ * approved it and is kept in the audit log.
+ */
+async function publishEnquiryOnly({ ids = null, note, req }) {
+  const reason = String(note || "").trim().slice(0, 500);
+  if (reason.length < 3) throw badRequest("Enter who approved this.");
+  const rows = await query(
+    `SELECT p.id, p.name FROM products p JOIN product_transceiver_details d ON d.product_id = p.id JOIN categories c ON c.id = p.category_id
+      WHERE p.deleted_at IS NULL AND p.status IN ('draft','review') ORDER BY c.sort_order, p.id`
+  );
+  const wanted = Array.isArray(ids) ? new Set(ids.map(String)) : null;
+  let published = 0;
+  const skipped = [];
+  for (const { id, name } of rows.filter((r) => !wanted || wanted.has(String(r.id)))) {
+    await tx(async (conn) => {
+      const p = await one("SELECT status FROM products WHERE id = :id AND status IN ('draft','review') FOR UPDATE", { id }, conn);
+      if (!p) return;
+      if (await one("SELECT 1 AS x FROM product_confirmations WHERE product_id = :id AND field_code = 'supply' AND status = 'pending'", { id }, conn)) {
+        skipped.push(name);
+        return;
+      }
+      await query("UPDATE product_transceiver_details SET enquiry_only = 1 WHERE product_id = :id", { id }, conn);
+      await assertPublishable(id, conn);
+      await query("UPDATE products SET status = 'active' WHERE id = :id", { id }, conn);
+      await showRangeOf(id, conn);
+      const open = await query("SELECT field_code FROM product_confirmations WHERE product_id = :id AND status = 'pending'", { id }, conn);
+      await audit.record({ req, action: "product.publish_enquiry_only", entityType: "product", entityId: id, before: { status: p.status }, after: { status: "active", open: open.map((o) => o.field_code) }, reason }, conn);
+      published++;
+    });
+  }
+  return { published, skipped };
+}
+
 /** Admin overview: every record with what is still open. */
 async function overview() {
   const rows = await query(
-    `SELECT p.id, p.sku, p.slug, p.name, p.status, d.range_name, d.sub_range, d.platform
+    `SELECT p.id, p.sku, p.slug, p.name, p.status, d.range_name, d.sub_range, d.platform, d.enquiry_only
        FROM product_transceiver_details d JOIN products p ON p.id = d.product_id JOIN categories c ON c.id = p.category_id
       WHERE p.deleted_at IS NULL ORDER BY c.sort_order, p.id`
   );
   const open = new Map();
-  for (const c of await query("SELECT product_id, label, blocks_publish FROM product_confirmations WHERE status = 'pending' ORDER BY sort_order")) {
+  for (const c of await query("SELECT product_id, field_code, label, blocks_publish FROM product_confirmations WHERE status = 'pending' ORDER BY sort_order")) {
     const k = Number(c.product_id);
     if (!open.has(k)) open.set(k, []);
-    open.get(k).push({ label: c.label, blocksPublish: Boolean(c.blocks_publish) });
+    open.get(k).push({ code: c.field_code, label: c.label, blocksPublish: Boolean(c.blocks_publish) });
   }
   const items = rows.map((r) => {
     const pending = open.get(Number(r.id)) || [];
@@ -317,6 +360,8 @@ async function overview() {
     return {
       id: String(r.id), slug: r.slug, name: r.name, range: r.range_name, subRange: r.sub_range, platform: r.platform, status: r.status,
       partNumber: r.sku.startsWith(PLACEHOLDER_PREFIX) ? null : r.sku, pending, ready: draft && !pending.some((p) => p.blocksPublish),
+      enquiryOnly: Boolean(r.enquiry_only) && !draft && pending.some((p) => p.blocksPublish),
+      enquiryReady: draft && pending.some((p) => p.blocksPublish) && !pending.some((p) => p.code === "supply"),
     };
   });
   return {
@@ -325,10 +370,12 @@ async function overview() {
       products: items.length,
       ranges: new Set(items.map((i) => i.range)).size,
       published: items.filter((i) => PUBLIC_STATUSES.includes(i.status)).length,
+      enquiryOnly: items.filter((i) => i.enquiryOnly).length,
       ready: items.filter((i) => i.ready).length,
+      enquiryReady: items.filter((i) => i.enquiryReady).length,
       withoutPartNumber: items.filter((i) => !i.partNumber).length,
     },
   };
 }
 
-module.exports = { preview, importFile, overview, confirmationsFor, confirmField, assertPublishable, showRangeOf, publishReady, PUBLIC_STATUSES, ROOT_SLUG };
+module.exports = { preview, importFile, overview, confirmationsFor, confirmField, assertPublishable, showRangeOf, publishReady, publishEnquiryOnly, PUBLIC_STATUSES, ROOT_SLUG };

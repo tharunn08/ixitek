@@ -8,6 +8,8 @@ const { query, queryText, one } = require("../../core/db.js");
 const { publicPrice } = require("../pricing/pricingService.js");
 const { availabilityFor } = require("../inventory/inventoryService.js");
 const { NVIDIA_WARNING, PLACEHOLDER_PREFIX, customerNote } = require("./transceivers/parse.js");
+const { publicSku, enquiryOnlyIds } = require("./transceivers/enquiryOnly.js");
+const { representativeImage } = require("./transceivers/images.js");
 
 const PUBLIC_STATUSES = ["active", "coming_soon", "discontinued", "end_of_sale", "end_of_life"];
 const PUBLIC_STATUS_SQL = PUBLIC_STATUSES.map((s) => `'${s}'`).join(",");
@@ -95,16 +97,32 @@ async function primaryImages(ids) {
   return new Map(rows.map((r) => [Number(r.product_id), { id: Number(r.id), url: r.url, alt: r.alt, width: r.width, height: r.height }]));
 }
 
+/** Primary image per product. Transceivers without a registered image get their representative one. */
+async function imagesFor(ids) {
+  const out = await primaryImages(ids);
+  const missing = ids.filter((id) => !out.has(id));
+  if (!missing.length) return out;
+  const rows = await queryText("SELECT d.product_id, d.source_key, p.name FROM product_transceiver_details d JOIN products p ON p.id = d.product_id WHERE d.product_id IN (?)", [missing]);
+  if (!rows.length) return out;
+  const attrs = await attributesFor(rows.map((r) => Number(r.product_id)), ["form_factor", "connector", "heatsink"]);
+  for (const r of rows) {
+    const id = Number(r.product_id);
+    const image = representativeImage(r.source_key, r.name, Object.fromEntries((attrs.get(id) || []).map((a) => [a.code, a.value])));
+    if (image) out.set(id, image);
+  }
+  return out;
+}
+
 /** Build customer-safe cards for product rows (row must come from PRODUCT_CARD_SELECT). */
 async function toCards(rows, { preview = false } = {}) {
   const ids = rows.map((r) => Number(r.id));
-  const [attrs, images, stock, transceivers] = await Promise.all([attributesFor(ids, HIGHLIGHT_CODES), primaryImages(ids), availabilityFor(ids), transceiverInfo(ids, { preview })]);
+  const [attrs, images, stock, transceivers, onEnquiry] = await Promise.all([attributesFor(ids, HIGHLIGHT_CODES), imagesFor(ids), availabilityFor(ids), transceiverInfo(ids, { preview }), enquiryOnlyIds(ids)]);
   return rows.map((r) => {
     const id = Number(r.id);
     const transceiver = transceivers.get(id);
     return {
       id: String(r.id),
-      sku: r.sku.startsWith(PLACEHOLDER_PREFIX) ? null : r.sku, // null = part number not assigned yet (drafts only)
+      sku: publicSku(r.sku), // null = part number not assigned yet
       slug: r.slug,
       name: r.name,
       shortDescription: r.short_description,
@@ -114,7 +132,7 @@ async function toCards(rows, { preview = false } = {}) {
       highlights: transceiver
         ? ["form_factor", "data_rate", "reach_distance", "length_label", "connector"].map((c) => transceiver.specs.find((s) => s.code === c)).filter(Boolean).map((s) => ({ name: s.label, value: s.value }))
         : (attrs.get(id) || []).filter((a) => a.code !== "length_m").slice(0, 5).map((a) => ({ name: a.name, value: a.value })),
-      price: publicPrice(r),
+      price: onEnquiry.has(id) ? null : publicPrice(r),
       availability: availabilityJson(r, stock.get(id)),
       moq: r.moq,
       unit: r.unit,
@@ -147,10 +165,14 @@ async function transceiverInfo(ids, { preview = false } = {}) {
       compatibility: { platform: r.platform, note: preview ? r.compatibility_note : customerNote(r.compatibility_note), hosts: r.platform_hosts, reference: r.platform_reference, hostNote: r.host_note, warning: r.platform === "nvidia" ? NVIDIA_WARNING : null },
     });
   }
-  if (preview) {
-    const open = await queryText("SELECT product_id, field_code, label, source_value, blocks_publish FROM product_confirmations WHERE status = 'pending' AND product_id IN (?) ORDER BY sort_order", [found]);
-    for (const t of out.values()) t.pending = [];
-    for (const c of open) out.get(Number(c.product_id)).pending.push({ code: c.field_code, label: c.label, sourceValue: c.source_value, blocksPublish: Boolean(c.blocks_publish) });
+  const open = await queryText("SELECT product_id, field_code, label, source_value, blocks_publish FROM product_confirmations WHERE status = 'pending' AND product_id IN (?) ORDER BY sort_order", [found]);
+  for (const t of out.values()) Object.assign(t, { onRequest: [] }, preview ? { pending: [] } : {});
+  for (const c of open) {
+    const t = out.get(Number(c.product_id));
+    // Customers see only that a value is available on request, never the unconfirmed value itself.
+    const spec = TRANSCEIVER_SPECS.find(([code]) => code === c.field_code);
+    if (spec && !t.specs.some((s) => s.code === c.field_code)) t.onRequest.push({ code: spec[0], label: spec[1] });
+    if (preview) t.pending.push({ code: c.field_code, label: c.label, sourceValue: c.source_value, blocksPublish: Boolean(c.blocks_publish) });
   }
   return out;
 }
@@ -160,14 +182,15 @@ async function rangeProducts(categoryIds, { preview = false } = {}) {
   const out = new Map();
   if (!categoryIds.length) return out;
   const rows = await queryText(
-    `SELECT p.category_id, p.slug, p.name, d.sub_range FROM products p JOIN product_transceiver_details d ON d.product_id = p.id
+    `SELECT p.id, p.category_id, p.slug, p.name, d.sub_range FROM products p JOIN product_transceiver_details d ON d.product_id = p.id
       WHERE p.category_id IN (?) AND p.deleted_at IS NULL AND p.status IN (${statusSql(preview)}) ORDER BY p.id`,
     [categoryIds.map(Number)]
   );
+  const images = await imagesFor(rows.map((r) => Number(r.id)));
   for (const r of rows) {
     const k = Number(r.category_id);
     if (!out.has(k)) out.set(k, []);
-    out.get(k).push({ slug: r.slug, name: r.name, label: r.sub_range });
+    out.get(k).push({ slug: r.slug, name: r.name, label: r.sub_range, image: images.get(Number(r.id)) || null });
   }
   return out;
 }
@@ -215,6 +238,9 @@ function tokenize(q) {
     .slice(0, 8);
 }
 
+/** Placeholders of products without a part number are not searchable. */
+const REAL_SKU = `p.sku NOT LIKE '${PLACEHOLDER_PREFIX}%'`;
+
 /** WHERE fragment + params for free-text search. Each token must match somewhere (AND). */
 function searchClause(q, params, { mode = "all" } = {}) {
   const tokens = tokenize(q);
@@ -224,14 +250,14 @@ function searchClause(q, params, { mode = "all" } = {}) {
     const ors = alts.map((a, j) => {
       const k = `t${i}_${j}`;
       params[k] = `%${a.trim() === a ? a : a}%`;
-      return `(p.name LIKE :${k} OR p.description LIKE :${k} OR p.sku LIKE :${k} OR c.name LIKE :${k} OR f.name LIKE :${k} OR p.search_keywords LIKE :${k}
+      return `(p.name LIKE :${k} OR p.description LIKE :${k} OR (p.sku LIKE :${k} AND ${REAL_SKU}) OR c.name LIKE :${k} OR f.name LIKE :${k} OR p.search_keywords LIKE :${k}
                OR EXISTS (SELECT 1 FROM product_attribute_values v WHERE v.product_id = p.id AND v.value_text LIKE :${k}))`;
     });
     // SKU-ish tokens also match the normalised SKU (ignores dashes/dots).
     const norm = t.toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (norm.length >= 3) {
       params[`n${i}`] = `%${norm}%`;
-      ors.push(`p.sku_search LIKE :n${i}`);
+      ors.push(`(p.sku_search LIKE :n${i} AND ${REAL_SKU})`);
     }
     return `(${ors.join(" OR ")})`;
   });
@@ -429,7 +455,7 @@ async function listProducts(filters) {
 async function productDetail(slug, { preview = false } = {}) {
   const p = await one(
     `${PRODUCT_CARD_SELECT.replace("SELECT p.id,", "SELECT p.id, p.description, p.brand, p.product_type, p.max_order_qty, p.weight_kg, p.length_mm, p.width_mm, p.height_mm, p.country_of_origin, p.hs_code, p.warranty_months, p.seo_title, p.seo_description, p.replacement_product_id, p.category_id, p.family_id,")}
-      WHERE (p.slug = :s OR p.sku = :s) AND p.deleted_at IS NULL AND p.status IN (${statusSql(preview)})`,
+      WHERE (p.slug = :s OR (p.sku = :s AND ${REAL_SKU})) AND p.deleted_at IS NULL AND p.status IN (${statusSql(preview)})`,
     { s: slug }
   );
   if (!p) return null;
@@ -486,7 +512,7 @@ async function productDetail(slug, { preview = false } = {}) {
     weightKg: p.weight_kg,
     seo: { title: p.seo_title || [p.name, card.sku, "IXITEK"].filter(Boolean).join(" | "), description: p.seo_description || String(description || "").slice(0, 160) },
     breadcrumbs: [...(category ? category.breadcrumbs : []), { slug: p.category_slug, name: p.category_name }],
-    images: images.map((i) => ({ id: Number(i.id), url: i.url, alt: i.alt || p.name, width: i.width, height: i.height })),
+    images: images.length ? images.map((i) => ({ id: Number(i.id), url: i.url, alt: i.alt || p.name, width: i.width, height: i.height })) : card.image ? [card.image] : [],
     attributes: (allAttrs.get(id) || []).filter((a) => attrLabel[a.code] !== null).map((a) => ({ code: a.code, name: a.name, value: a.value })),
     specifications: specs.map((s) => ({ group: s.spec_group, label: s.label, value: s.value })),
     documents: docs.map((d) => ({ type: d.doc_type, title: d.title, version: d.version, url: d.url || (d.file_id ? `/api/catalog/documents/${d.file_id}` : null) })),
@@ -583,11 +609,12 @@ async function suggest(q, { preview = false } = {}) {
   if (!s) return { products: [], categories: [] };
   const rows = await query(`${PRODUCT_CARD_SELECT} WHERE p.deleted_at IS NULL AND p.status IN (${statusSql(preview)}) AND ${s.where} ORDER BY ${s.score} DESC, p.sku LIMIT 8`, params);
   const cats = await query(`SELECT slug, name FROM categories WHERE status IN (${categorySql(preview)}) AND deleted_at IS NULL AND name LIKE :q ORDER BY sort_order LIMIT 5`, { q: `%${String(q).trim()}%` });
-  const images = await primaryImages(rows.map((r) => Number(r.id)));
+  const ids = rows.map((r) => Number(r.id));
+  const [images, onEnquiry] = await Promise.all([imagesFor(ids), enquiryOnlyIds(ids)]);
   return {
-    products: rows.map((r) => ({ sku: r.sku.startsWith(PLACEHOLDER_PREFIX) ? null : r.sku, slug: r.slug, name: r.name, image: images.get(Number(r.id)) || null, price: publicPrice(r), category: { slug: r.category_slug, name: r.category_name } })),
+    products: rows.map((r) => ({ sku: publicSku(r.sku), slug: r.slug, name: r.name, image: images.get(Number(r.id)) || null, price: onEnquiry.has(Number(r.id)) ? null : publicPrice(r), category: { slug: r.category_slug, name: r.category_name } })),
     categories: cats.map((c) => ({ slug: c.slug, name: c.name })),
   };
 }
 
-module.exports = { categoryTree, categoryBySlug, listProducts, productDetail, familyDetail, familiesForCategory, rangeProducts, suggest, toCards, PRODUCT_CARD_SELECT, PUBLIC_STATUSES };
+module.exports = { categoryTree, categoryBySlug, listProducts, productDetail, familyDetail, familiesForCategory, rangeProducts, suggest, toCards, imagesFor, PRODUCT_CARD_SELECT, PUBLIC_STATUSES };

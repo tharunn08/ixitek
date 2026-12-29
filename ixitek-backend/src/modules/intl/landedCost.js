@@ -18,6 +18,7 @@ const pricing = require("../pricing/pricingService.js");
 const fx = require("./fxService.js");
 const gst = require("./gst.js");
 const { badRequest } = require("../../core/errors.js");
+const { publicSku, enquiryOnlyIds } = require("../catalog/transceivers/enquiryOnly.js");
 
 const PUBLIC_STATUSES = ["active", "coming_soon", "discontinued", "end_of_sale", "end_of_life"];
 const ZERO = D(0);
@@ -86,6 +87,7 @@ async function estimate({ lines, country, currency, method, incoterm, state = nu
   for (const l of normLines) if (!(l.productId > 0) || !(l.qty >= 1) || l.qty > 1e6) throw badRequest("Each line needs a product and a whole quantity of at least 1.");
   const products = await loadProducts([...new Set(normLines.map((l) => l.productId))]);
 
+  const onEnquiry = await enquiryOnlyIds(normLines.map((l) => l.productId));
   const blockers = [];
   const notices = [];
   const out = [];
@@ -95,11 +97,12 @@ async function estimate({ lines, country, currency, method, incoterm, state = nu
   for (const l of normLines) {
     const p = products.get(l.productId);
     if (!p || !PUBLIC_STATUSES.includes(p.status)) throw badRequest("One of the products is not available.");
-    if (l.qty < (p.moq || 1)) blockers.push({ code: "moq", message: `${p.sku}: minimum order quantity is ${p.moq}.` });
-    if (p.max_order_qty && l.qty > p.max_order_qty) blockers.push({ code: "max_qty", message: `${p.sku}: maximum order quantity is ${p.max_order_qty}.` });
+    const label = publicSku(p.sku) || p.name;
+    if (l.qty < (p.moq || 1)) blockers.push({ code: "moq", message: `${label}: minimum order quantity is ${p.moq}.` });
+    if (p.max_order_qty && l.qty > p.max_order_qty) blockers.push({ code: "max_qty", message: `${label}: maximum order quantity is ${p.max_order_qty}.` });
     const calc = await pricing.calculate(p.id, { customerGroup: customer.customerGroup || null, country: cty.code, currency: cur.code, qty: l.qty, userId: customer.userId || null, companyId: customer.companyId || null });
-    const unit = calc.sellingPriceUsd === null ? null : D(calc.sellingPriceUsd);
-    if (unit === null) blockers.push({ code: "price_on_request", message: `${p.sku}: price on request.` });
+    const unit = calc.sellingPriceUsd === null || onEnquiry.has(Number(p.id)) ? null : D(calc.sellingPriceUsd);
+    if (unit === null) blockers.push({ code: "price_on_request", message: `${label}: price on request.` });
     const hs = await hsFor(p);
     const lineTotal = unit === null ? null : unit.times(l.qty);
     if (lineTotal) goods = goods.plus(lineTotal);
@@ -289,7 +292,7 @@ async function estimate({ lines, country, currency, method, incoterm, state = nu
   let gstOut = null;
   if (gstMode && allPriced) {
     const posState = state ? gst.resolveState(state) : null;
-    const rows = out.filter((o) => o.gstRule && o.gstBaseUsd).map((o) => ({ key: String(o.p.id), sku: o.p.sku, hsCode: o.hs.hs, taxable: conv(o.gstBaseUsd), ratePct: D(o.gstRule.rate_pct) }));
+    const rows = out.filter((o) => o.gstRule && o.gstBaseUsd).map((o) => ({ key: String(o.p.id), sku: publicSku(o.p.sku), hsCode: o.hs.hs, taxable: conv(o.gstBaseUsd), ratePct: D(o.gstRule.rate_pct) }));
     gstOut = gst.split(rows, { sellerState: gstSeller.state, posState, decimals: cur.decimals });
     const invComp = components.find((c) => c.key === "invoice_tax");
     if (invComp) invComp.fixed = D(gstOut.totals.total);
@@ -317,7 +320,7 @@ async function estimate({ lines, country, currency, method, incoterm, state = nu
     shipping: rule ? { method: rule.method_code, name: rule.method_name, transitDays: rule.transit_days_min ? [rule.transit_days_min, rule.transit_days_max] : null, chargeable } : null,
     availableMethods: available.map((r) => ({ code: r.method_code, name: r.method_name })),
     lines: out.map((o) => ({
-      productId: String(o.p.id), sku: o.p.sku, slug: o.p.slug, name: o.p.name, qty: o.qty,
+      productId: String(o.p.id), sku: publicSku(o.p.sku), slug: o.p.slug, name: o.p.name, qty: o.qty,
       unitPrice: o.unit === null ? null : fmt(conv(o.unit)), lineTotal: o.lineTotal === null ? null : fmt(conv(o.lineTotal)),
       priceOnRequest: o.unit === null, hsCode: o.hs.hs, customsStatus: o.customsStatus, estimatedDuty: o.customsStatus === "not_configured" ? null : fmt(conv(o.duty)),
     })),

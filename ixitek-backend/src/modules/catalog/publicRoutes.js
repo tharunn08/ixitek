@@ -77,7 +77,10 @@ function buildRouter({ preview = false } = {}) {
       const children = node ? node.children : [];
       const products = await repo.rangeProducts(children.map((c) => c.id), { preview });
       await send(req, res, {
-        category: { ...pub, children: children.map((c) => (products.has(Number(c.id)) ? { ...c, products: products.get(Number(c.id)) } : c)), totalProducts: node ? node.totalProducts : 0 },
+        category: { ...pub, children: children.map((c) => {
+            const list = products.get(Number(c.id));
+            return list ? { ...c, image: c.imageUrl ? { url: c.imageUrl } : (list.find((p) => p.image) || {}).image || null, products: list.map(({ image, ...p }) => (void image, p)) } : c;
+          }), totalProducts: node ? node.totalProducts : 0 },
         families: await repo.familiesForCategory(req.params.slug, { preview }),
       });
     })

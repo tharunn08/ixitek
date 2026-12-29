@@ -6,6 +6,8 @@ const { query, queryText, one, tx } = require("../../core/db.js");
 const { badRequest, notFound } = require("../../core/errors.js");
 const landed = require("../intl/landedCost.js");
 const { customerFor } = require("../intl/publicRoutes.js");
+const { PLACEHOLDER_PREFIX } = require("../catalog/transceivers/parse.js");
+const { publicSku, enquiryOnlyIds } = require("../catalog/transceivers/enquiryOnly.js");
 
 const COOKIE = "ixitek_cart";
 const MAX_LINES = 500;
@@ -69,6 +71,7 @@ async function addItem(cart, { productId, sku, slug, qty, mode = "add", savedFor
   if (!(q >= 1) || q > 1e6) throw badRequest("Quantity must be a whole number of at least 1.");
   const p = await productBySkuOrId({ productId, sku, slug });
   if (!p || !PUBLIC_STATUSES.includes(p.status)) throw notFound("Product not found.");
+  if ((await enquiryOnlyIds([p.id])).size) throw badRequest("This product is available on enquiry. Please request a quote.");
   const count = await one("SELECT COUNT(*) c FROM cart_items WHERE cart_id = :c", { c: cart.id });
   if (Number(count.c) >= MAX_LINES) throw badRequest(`A cart can hold up to ${MAX_LINES} lines.`);
   const price = await one("SELECT selling_price_usd FROM product_selling_prices WHERE product_id = :p", { p: p.id });
@@ -116,9 +119,10 @@ async function view(req, cart, { country, currency, method, incoterm, state } = 
     { c: cart.id }
   );
   const avail = await require("../inventory/inventoryService.js").availabilityFor(rows.map((r) => Number(r.product_id)));
+  const images = await require("../catalog/catalogRepo.js").imagesFor(rows.map((r) => Number(r.product_id)));
   const shape = (r) => ({
-    id: String(r.id), productId: String(r.product_id), sku: r.sku, slug: r.slug, name: r.name, qty: r.qty, moq: r.moq, maxOrderQty: r.max_order_qty,
-    image: r.image_url ? { id: String(r.image_id), url: r.image_url } : null,
+    id: String(r.id), productId: String(r.product_id), sku: publicSku(r.sku), slug: r.slug, name: r.name, qty: r.qty, moq: r.moq, maxOrderQty: r.max_order_qty,
+    image: r.image_url ? { id: String(r.image_id), url: r.image_url } : images.get(Number(r.product_id)) || null,
     available: !r.deleted_at && PUBLIC_STATUSES.includes(r.status),
     priceOnRequest: r.selling_price_usd === null,
     priceChanged: r.price_seen_usd !== null && r.selling_price_usd !== null && String(r.price_seen_usd) !== String(r.selling_price_usd),
@@ -154,7 +158,7 @@ async function view(req, cart, { country, currency, method, incoterm, state } = 
   return {
     id: String(cart.id), country: cart.country, currency: estimate ? estimate.currency.code : cart.currency, shippingMethod: cart.shipping_method, incoterm: cart.incoterm,
     items, saved, count: items.reduce((s, i) => s + i.qty, 0), lines: items.length, estimate, estimateError,
-    unavailable: items.filter((i) => !i.available).map((i) => i.sku),
+    unavailable: items.filter((i) => !i.available).map((i) => i.sku || i.name),
   };
 }
 
@@ -181,11 +185,12 @@ async function matchLines(lines) {
   const byNorm = new Map();
   const byDesc = new Map();
   const sel = `SELECT p.id, p.sku, p.slug, p.name, p.description, p.sku_search, p.status, p.moq, p.track_inventory, p.allow_backorder, sp.selling_price_usd
-                 FROM products p LEFT JOIN product_selling_prices sp ON sp.product_id = p.id WHERE p.deleted_at IS NULL AND p.status IN (?)`;
+                 FROM products p LEFT JOIN product_selling_prices sp ON sp.product_id = p.id WHERE p.deleted_at IS NULL AND p.status IN (?) AND p.sku NOT LIKE '${PLACEHOLDER_PREFIX}%'`;
   if (skus.length) for (const r of await queryText(`${sel} AND (p.sku IN (?) OR p.sku_search IN (?))`, [PUBLIC_STATUSES, skus, norms])) (bySku.set(r.sku, r), byNorm.set(r.sku_search, r));
   if (descs.length) for (const r of await queryText(`${sel} AND p.description IN (?)`, [PUBLIC_STATUSES, descs])) byDesc.set(r.description, r);
   const ids = [...new Set([...bySku.values(), ...byDesc.values()].map((r) => Number(r.id)))];
   const avail = await require("../inventory/inventoryService.js").availabilityFor(ids);
+  const onEnquiry = await enquiryOnlyIds(ids);
   return lines.map((l) => {
     if (l.error) return { ...l, status: "invalid" };
     if (!(l.qty >= 1) || l.qty > 1e6) return { ...l, status: "invalid", error: "Quantity must be a whole number ≥ 1" };
@@ -194,7 +199,7 @@ async function matchLines(lines) {
     const st = avail.get(Number(p.id));
     let status = "matched";
     if (p.track_inventory && st && st.available < l.qty && !p.allow_backorder) status = st.available > 0 ? "insufficient_stock" : "out_of_stock";
-    return { ...l, status, matchedBy: bySku.has(l.sku) ? "sku" : l.sku ? "normalised_sku" : "description", product: { id: String(p.id), sku: p.sku, slug: p.slug, name: p.name, moq: p.moq, priceOnRequest: p.selling_price_usd === null }, stock: st || null };
+    return { ...l, status, matchedBy: bySku.has(l.sku) ? "sku" : l.sku ? "normalised_sku" : "description", product: { id: String(p.id), sku: p.sku, slug: p.slug, name: p.name, moq: p.moq, priceOnRequest: p.selling_price_usd === null || onEnquiry.has(Number(p.id)) }, stock: st || null };
   });
 }
 

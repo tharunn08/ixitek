@@ -34,7 +34,7 @@ export default function RfqPage() {
     const slug = params.get("product");
     if (slug) {
       apiFetch(`/api/catalog/products/${encodeURIComponent(slug)}`)
-        .then(({ product }) => setLines([{ sku: product.sku, description: product.name, qty: Number(params.get("qty")) || product.moq || 1, targetPrice: "" }]))
+        .then(({ product }) => setLines([{ ...(product.sku ? {} : { productId: product.id }), sku: product.sku || "", description: product.name, qty: Number(params.get("qty")) || product.moq || 1, targetPrice: "" }]))
         .catch(() => {});
       return;
     }
@@ -48,7 +48,7 @@ export default function RfqPage() {
     }
   }, [params]);
   useEffect(() => {
-    if (fromCart && cart?.items?.length) setLines(cart.items.map((i) => ({ sku: i.sku, description: i.name, qty: i.qty, targetPrice: "" })));
+    if (fromCart && cart?.items?.length) setLines(cart.items.map((i) => ({ sku: i.sku || "", description: i.name, qty: i.qty, targetPrice: "" })));
   }, [fromCart, cart]);
 
   const setLine = (i, k, v) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
@@ -65,7 +65,7 @@ export default function RfqPage() {
         incoterm: f.incoterm || undefined,
         source: fromCart ? "cart" : params.get("from") === "quick-order" ? "quick_order" : "web",
         fromCart: fromCart || undefined,
-        items: fromCart ? undefined : lines.filter((l) => l.sku.trim() || l.description.trim()).map((l) => ({ sku: l.sku.trim(), description: l.description.trim(), qty: Number(l.qty), targetPrice: l.targetPrice || undefined })),
+        items: fromCart ? undefined : lines.filter((l) => l.sku.trim() || l.description.trim()).map((l) => ({ productId: (!l.sku.trim() && l.productId) || undefined, sku: l.sku.trim(), description: l.description.trim(), qty: Number(l.qty), targetPrice: l.targetPrice || undefined })),
       };
       let out;
       if (files.length) {

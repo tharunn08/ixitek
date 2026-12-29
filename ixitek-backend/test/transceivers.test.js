@@ -227,6 +227,79 @@ test("updated file: fills open values, keeps staff edits, never publishes, reope
   assert.equal(Number((await db.one("SELECT COUNT(*) c FROM products WHERE deleted_at IS NULL")).c), 7, "rows missing from a file are kept");
 });
 
+test("enquiry-only: published with open values hidden, supply still blocks, not sold online", async (t) => {
+  const E = `${T}/publish-enquiry-only`;
+  await upload(owner, "import", csv(ROWS));
+  const lr = await idOf("sfp-plus-10g-lr");
+  const dac = await idOf("sfp-plus-10g-dac");
+  assert.equal((await staff.post(E).send({ ids: [lr], note: "Manager" })).status, 403);
+  assert.equal((await owner.post(E).send({ ids: [lr] })).status, 400, "who approved it is required");
+  const before = (await owner.get(T)).body;
+  assert.equal(before.summary.enquiryReady, 6, JSON.stringify(before.summary));
+
+  // A product whose supply is not confirmed stays hidden.
+  const held = csv(ROWS.map((r) => (r["Sub-range"] === "2xT4" ? { ...r, "Compatibility / coding": `${r["Compatibility / coding"]} | Proposed variant - confirm supply` } : r)));
+  assert.equal((await upload(owner, "import", held)).status, 201);
+  const out = await owner.post(E).send({ note: "Manager, 1 Jan" });
+  assert.equal(out.status, 200, JSON.stringify(out.body));
+  assert.equal(out.body.published, 5);
+  assert.deepEqual(out.body.skipped, [ROWS.find((r) => r["Sub-range"] === "2xT4")["Product name"]]);
+  assert.equal((await request(app).get("/api/catalog/products/osfp-2xt4")).status, 404);
+  const log = await db.one("SELECT reason, after_json FROM audit_logs WHERE action = 'product.publish_enquiry_only' AND entity_id = :id", { id: String(lr) });
+  assert.equal(log.reason, "Manager, 1 Jan");
+
+  // Customers: confirmed values only, no placeholder, no TBC, no price.
+  const list = await request(app).get("/api/catalog/products?category=optical-transceivers&limit=96");
+  assert.equal(list.body.total, 6);
+  const pages = [JSON.stringify(list.body), JSON.stringify((await request(app).get("/api/catalog/categories/optical-transceivers")).body)];
+  for (const i of list.body.items) pages.push(JSON.stringify((await request(app).get(`/api/catalog/products/${i.slug}`)).body));
+  for (const s of pages) assert.ok(!/TBC|DRAFT|confirm supply|pending/i.test(s), "nothing unconfirmed in customer JSON");
+  const p = (await request(app).get("/api/catalog/products/sfp-plus-10g-dac")).body.product;
+  assert.equal(p.sku, null);
+  assert.deepEqual(p.transceiver.onRequest, [{ code: "length_label", label: "Cable Length" }]);
+  assert.equal(p.images[0].representative, true);
+  assert.equal((await request(app).get("/api/catalog/products/qsfp-dd800-t8")).body.product.images.length, 0, "no image for a product without a matching one");
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 16 * 60 * 1000 }); // the sitemap is cached for 15 minutes
+  const sitemap = (await request(app).get("/sitemap.xml")).text;
+  t.mock.timers.reset();
+  assert.equal((sitemap.match(/\/product\//g) || []).length, 6, "published products are in the sitemap");
+  assert.ok(!sitemap.includes("osfp-2xt4<"));
+  assert.equal((await request(app).get("/api/catalog/products?q=TBC")).body.total, 0, "placeholders are not searchable");
+  assert.equal((await request(app).get("/api/catalog/products/TBC-SFP-PLUS-10G-DAC")).status, 404);
+
+  // Not sold online while values are open, even if a price exists.
+  await db.query("INSERT INTO product_selling_prices (product_id, selling_price_usd, source) VALUES (:p, 10, 'override')", { p: dac });
+  assert.equal((await request(app).get("/api/catalog/products/sfp-plus-10g-dac")).body.product.price, null);
+  const add = await request(app).post("/api/shop/cart/items").send({ slug: "sfp-plus-10g-dac", qty: 1 });
+  assert.equal(add.status, 400);
+  assert.match(add.body.error, /on enquiry/);
+  const quick = await request(app).post("/api/shop/quick-order/validate").send({ text: "TBC-SFP-PLUS-10G-DAC 2" });
+  assert.equal(quick.body.lines[0].status, "not_found");
+
+  // Enquiry and quotation work without a part number.
+  const enq = await request(app).post("/api/enquiries").send({ name: "B", email: "b@acme.test", message: "Lengths?", productSlug: "sfp-plus-10g-dac" });
+  assert.equal(enq.status, 201, JSON.stringify(enq.body));
+  assert.ok(!/TBC/.test(JSON.stringify(enq.body)));
+  const rfq = await request(app).post("/api/shop/rfq").send({ name: "B", email: "b@acme.test", country: "IN", items: [{ productId: dac, sku: "", description: "", qty: 5 }] });
+  assert.equal(rfq.status, 201, JSON.stringify(rfq.body));
+  const line = await db.one("SELECT sku, description, product_id FROM rfq_items ORDER BY id DESC LIMIT 1");
+  assert.deepEqual({ ...line, product_id: Number(line.product_id) }, { sku: "", description: "SFP+ 10G Direct Attach Copper Cable (DAC), Passive", product_id: Number(dac) });
+
+  // Later files fill in the open values; products stay published and keep their address.
+  const same = await upload(owner, "import", held);
+  assert.equal(same.body.summary.unpublished, 0);
+  const fill = await upload(owner, "import", csv(ROWS.map((r) => (r["Sub-range"] === "10G DAC" ? { ...r, "Part number": "IX-DAC-1", "Typical reach / length": "1 m, 3 m" } : r))));
+  assert.equal(fill.body.summary.unpublished, 0, JSON.stringify(fill.body));
+  const filled = (await request(app).get("/api/catalog/products/sfp-plus-10g-dac")).body.product;
+  assert.equal(filled.sku, "IX-DAC-1");
+  assert.equal(filled.transceiver.specs.find((s) => s.code === "length_label").value, "1 m, 3 m");
+  assert.deepEqual(filled.transceiver.onRequest, []);
+  assert.equal(filled.price, null, "still on enquiry until coding and sign-off are confirmed");
+  await upload(owner, "import", csv(ROWS.map((r) => (r["Sub-range"] === "10G DAC" ? { ...r, "Part number": "IX-DAC-1", "Typical reach / length": "1 m, 3 m", Status: "CONFIRMED" } : r))));
+  assert.equal((await request(app).get("/api/catalog/products/sfp-plus-10g-dac")).body.product.price.amount, "10.00", "fully confirmed: normal purchasing");
+  assert.equal((await request(app).post("/api/shop/cart/items").send({ slug: "sfp-plus-10g-dac", qty: 1 })).status < 300, true);
+});
+
 test("product enquiry: details come from the catalog and reach admin, email and CRM", async () => {
   await require("../src/core/settings.js").set("company.sales_email", "sales@test.local").catch(() => {});
   const bad = await request(app).post("/api/enquiries").send({ name: "", email: "x", productSlug: "osfp-t8" });
@@ -302,4 +375,17 @@ test("real file: every record matches the CSV", { skip: !(REAL && fs.existsSync(
   assert.equal(all.facets.find((x) => x.code === "reach_type").values.reduce((n, v) => n + v.count, 0), 52);
   assert.equal((await owner.post(`${T}/publish-ready`).send({})).body.published, 0, "nothing is ready before confirmation");
   assert.equal((await request(app).get("/api/catalog/products?category=optical-transceivers")).body.total, 0);
+
+  // Enquiry-only: everything except the two variants whose supply is open, with an image that matches the row.
+  const pub = await owner.post(`${T}/publish-enquiry-only`).send({ note: "Test" });
+  assert.equal(pub.body.published, 50, JSON.stringify(pub.body));
+  assert.equal(pub.body.skipped.length, 2);
+  const live = (await request(app).get("/api/catalog/products?category=optical-transceivers&limit=96")).body.items;
+  assert.equal(live.length, 50);
+  assert.equal(new Set(live.map((i) => i.image && i.image.url)).size, 50, "each product has its own image");
+  for (const i of live) {
+    const body = JSON.stringify((await request(app).get(`/api/catalog/products/${i.slug}`)).body);
+    assert.ok(!/TBC|DRAFT|confirm supply|confirm availability/i.test(body), `${i.name}: ${(body.match(/.{40}(TBC|DRAFT).{40}/) || [])[0]}`);
+    assert.ok(fs.existsSync(`${__dirname}/../../ixitek-frontend/public${i.image.url}`), i.image.url);
+  }
 });
