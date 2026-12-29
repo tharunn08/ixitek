@@ -6,7 +6,7 @@
 const fs = require("fs");
 const path = require("path");
 const express = require("express");
-const { query, one } = require("../../core/db.js");
+const { query, queryText, one } = require("../../core/db.js");
 const repo = require("../catalog/catalogRepo.js");
 const log = require("../../core/logger.js");
 
@@ -32,7 +32,8 @@ router.get("/sitemap.xml", async (req, res, next) => {
       const base = siteUrl(req);
       const stat = ["/", "/catalog", "/solutions", "/services", "/resources", "/resources/shipping-and-duties", "/support", "/quick-order", "/rfq", "/company", "/partners", "/career", "/contact", "/products", "/sap", "/sap/training", "/sap/implementation", "/sap/support", "/sap/industries", "/sap/faq", "/sap/contact"];
       const cats = await query("SELECT slug, updated_at FROM categories WHERE status = 'active' AND deleted_at IS NULL");
-      const prods = await query("SELECT slug, updated_at FROM products WHERE deleted_at IS NULL AND status IN (?) ORDER BY id LIMIT 45000", [repo.PUBLIC_STATUSES]);
+      // queryText: a list for IN (?) is only expanded by the text protocol.
+      const prods = await queryText("SELECT slug, updated_at FROM products WHERE deleted_at IS NULL AND status IN (?) ORDER BY id LIMIT 45000", [repo.PUBLIC_STATUSES]);
       const url = (loc, lastmod, pri) => `<url><loc>${xml(base + loc)}</loc>${lastmod ? `<lastmod>${new Date(lastmod).toISOString().slice(0, 10)}</lastmod>` : ""}${pri ? `<priority>${pri}</priority>` : ""}</url>`;
       sitemapCache = {
         at: Date.now(),
@@ -69,8 +70,10 @@ async function metaFor(req) {
   if ((match = /^\/product\/([^/]+)\/?$/.exec(p))) {
     const prod = await repo.productDetail(decodeURIComponent(match[1]));
     if (!prod) return { ...m, status: 404, title: `Product not found | ${SITE_NAME}`, noindex: true };
-    const crumbs = [{ name: "Products", url: `${base}/catalog` }, ...prod.breadcrumbs.map((b) => ({ name: b.name, url: `${base}/catalog/${b.slug}` })), { name: prod.sku, url: canonical }];
-    const img = prod.images[0] ? prod.images[0].url : null;
+    const crumbs = [{ name: "Products", url: `${base}/catalog` }, ...prod.breadcrumbs.map((b) => ({ name: b.name, url: `${base}/catalog/${b.slug}` })), { name: prod.sku || prod.name, url: canonical }];
+    // Representative images are fine for link previews, but not as product photos in structured data.
+    const photos = prod.images.filter((i) => !i.representative);
+    const img = prod.images[0] ? new URL(prod.images[0].url, `${base}/`).href : null;
     m = {
       ...m,
       title: prod.seo.title,
@@ -80,8 +83,8 @@ async function metaFor(req) {
       jsonld: [
         org,
         {
-          "@context": "https://schema.org", "@type": "Product", name: prod.name, sku: prod.sku, mpn: prod.sku, brand: { "@type": "Brand", name: prod.brand || "IXITEK" }, description: String(prod.description || "").slice(0, 5000),
-          ...(prod.images.length ? { image: prod.images.map((i) => i.url) } : {}),
+          "@context": "https://schema.org", "@type": "Product", name: prod.name, ...(prod.sku ? { sku: prod.sku, mpn: prod.sku } : {}), brand: { "@type": "Brand", name: prod.brand || "IXITEK" }, description: String(prod.description || "").slice(0, 5000),
+          ...(photos.length ? { image: photos.map((i) => i.url) } : {}),
           url: canonical,
           ...(prod.price ? { offers: { "@type": "Offer", priceCurrency: prod.price.currency, price: prod.price.amount, url: canonical, availability: prod.availability.status === "in_stock" ? "https://schema.org/InStock" : prod.availability.status === "out_of_stock" ? "https://schema.org/OutOfStock" : "https://schema.org/PreOrder", seller: { "@type": "Organization", name: SITE_NAME } } } : {}),
         },
