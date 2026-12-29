@@ -10,6 +10,7 @@ One Node.js application (Hostinger Node.js Web App):
 | [`docs/FINAL_REPORT.md`](docs/FINAL_REPORT.md) | Architecture, modules, schema, APIs, payments, charges, email, backups, security, performance, test results, limitations |
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Exact Hostinger steps, environment variables, Razorpay/email/backup setup, go-live checklist, rollback |
 | [`docs/TRANSCEIVERS.md`](docs/TRANSCEIVERS.md) | Optical transceiver catalogue: CSV import, confirming values, publishing |
+| [`docs/UNIVERSITY.md`](docs/UNIVERSITY.md) | Ixitek University: videos, exams, versions, certificates, settings, backup |
 | [`docs/IMPLEMENTATION_ASSESSMENT.md`](docs/IMPLEMENTATION_ASSESSMENT.md) | Original audit and plan |
 
 ## What the platform does

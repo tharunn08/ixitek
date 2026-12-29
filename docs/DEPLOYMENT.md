@@ -61,10 +61,11 @@ The optional image optimiser (`sharp`, an optionalDependency) installs prebuilt 
 | `SALES_INBOX` | fallback inbox for internal notifications (the admin setting takes precedence) |
 | `TRUST_PROXY` | `1` (default in production) |
 | `DB_SSL` | `true` if your MySQL host requires TLS |
+| `MEDIA_KEY_SECRET` | seals the Ixitek University video keys (≥ 32 random chars). `JWT_SECRET` is used when unset. See [`UNIVERSITY.md`](UNIVERSITY.md). |
 
 ### Optional (defaults are sensible)
 
-`DB_POOL_SIZE=10`, `DB_SLOW_QUERY_MS=500`, `AUTO_MIGRATE=true`, `PRE_MIGRATION_BACKUP=true`, `BACKUP_INTERVAL_HOURS=6`, `BACKUP_KEEP_DAILY=7`, `BACKUP_KEEP_WEEKLY=5`, `BACKUP_KEEP_MONTHLY=12`, `BACKUP_KEEP_INTERVAL=8`, `BACKUP_KEEP_OTHER=10`, `FX_PROVIDER_URL` (default open.er-api.com USD base), `FX_REFRESH_HOURS=6`, `JOBS_ENABLED=true`, `JOBS_POLL_MS=2000`, `IMAGE_MAX_MB=15`, `IMAGE_FETCH_TIMEOUT_MS=10000`, `MAX_IMPORT_MB=15`, `AUTH_MAX_FAILED_LOGINS=8`, `AUTH_LOCK_MINUTES=15`, `VITE_ADMIN_EMAIL`, `VITE_ADMIN_WHATSAPP`. Leave `VITE_API_URL` **unset** in production (same origin).
+`DB_POOL_SIZE=10`, `DB_SLOW_QUERY_MS=500`, `AUTO_MIGRATE=true`, `PRE_MIGRATION_BACKUP=true`, `BACKUP_INTERVAL_HOURS=6`, `BACKUP_KEEP_DAILY=7`, `BACKUP_KEEP_WEEKLY=5`, `BACKUP_KEEP_MONTHLY=12`, `BACKUP_KEEP_INTERVAL=8`, `BACKUP_KEEP_OTHER=10`, `FX_PROVIDER_URL` (default open.er-api.com USD base), `FX_REFRESH_HOURS=6`, `JOBS_ENABLED=true`, `JOBS_POLL_MS=2000`, `FFMPEG_PATH`, `FFMPEG_THREADS`, `IMAGE_MAX_MB=15`, `IMAGE_FETCH_TIMEOUT_MS=10000`, `MAX_IMPORT_MB=15`, `AUTH_MAX_FAILED_LOGINS=8`, `AUTH_LOCK_MINUTES=15`, `VITE_ADMIN_EMAIL`, `VITE_ADMIN_WHATSAPP`. Leave `VITE_API_URL` **unset** in production (same origin).
 
 The server **refuses to start in production** if JWT_SECRET is weak, DB credentials are missing, PUBLIC_SITE_URL is not https, Razorpay keys are set without a webhook secret, or EMAIL_PROVIDER=log. Other gaps (no email provider, no BACKUP_DIR, no restore DB) are logged as warnings at start-up.
 
@@ -111,12 +112,14 @@ Add SPF/DKIM (and DMARC) DNS records for the sending domain as instructed by the
 - [ ] RFQ → admin quote → send → customer accept → order at quoted price.
 - [ ] Shipment create → shipped with tracking → delivered → emails; stock decremented.
 - [ ] Return request → approve → receive with restock → stock incremented.
+- [ ] Ixitek University: settings page shows video processing, private storage and disk space as ready; a short test video uploads, processes and plays in the preview.
 - [ ] Admin → Monitoring shows no HTTP 500s, no dead jobs, backup < 30 h old, restore test passed.
 - [ ] Load test staging: `BASE=https://staging.ixitek.com npm run loadtest --prefix ixitek-backend` (429s are the rate limiter working).
 
 ## 8. Operations
 
 - **Backups:** automatic (daily/weekly/monthly tiers + interval), each gzip + SHA-256 manifest + full re-read verification; before every migration; weekly restore test when `BACKUP_RESTORE_TEST_DB` is set. Download backups off-site regularly (hPanel File Manager or SFTP). Restore: `npm run restore --prefix ixitek-backend -- <file.sql.gz> --into <database> --yes` (refuses the live database unless you add `--i-understand-this-overwrites-production`). Recommended: restore into a new database, verify, then point `DB_NAME` at it.
+- **Video files** of Ixitek University are in `STORAGE_DIR/university` and are not part of the database backups. Back the folder up separately.
 - **Monitoring:** Admin → Monitoring (DB latency, job queue, dead jobs with retry, email failures, payment/webhook failures, HTTP 500s, DB errors, slow queries, import/image failures, backups, restore tests). Server logs are JSON lines in the Hostinger app log.
 - **Scaling:** stateless app server; all state is in MySQL and `STORAGE_DIR`. Jobs use `SELECT … FOR UPDATE SKIP LOCKED`, and periodic jobs are de-duplicated per period, so more than one instance can run safely (use a shared `STORAGE_DIR`).
 
