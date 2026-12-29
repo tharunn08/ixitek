@@ -3,6 +3,7 @@
 export const footerLinks = {
   company: [
     { label: "About Ixitek", to: "/company" },
+    { label: "Ixitek University", to: "/university" },
     { label: "Partners", to: "/partners" },
     { label: "Career", to: "/career" },
     { label: "Contact & Enquiry", to: "/contact" },

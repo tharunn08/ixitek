@@ -9,6 +9,7 @@ import { getMenu } from "../../lib/catalogApi.js";
 import { usePreview } from "../../lib/previewMode.js";
 
 const hubLinks = [
+  { to: "/university", label: "Ixitek University", icon: "GraduationCap" },
   { to: "/solutions", label: "Solutions", icon: "Layers" },
   { to: "/services", label: "Services", icon: "Wrench" },
   { to: "/resources", label: "Resources", icon: "BookOpen" },

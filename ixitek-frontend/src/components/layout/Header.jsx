@@ -67,6 +67,7 @@ export default function Header() {
             <LocaleSelector compact={false} className="[&>button]:border-0 [&>button]:bg-transparent [&>button]:px-1 [&>button]:py-0.5 [&>button]:text-xs" />
           </div>
           <nav aria-label="Shortcuts" className="flex items-center gap-4 font-medium">
+            <Link to="/university" className="flex items-center gap-1 font-semibold text-brand-700 hover:text-brand-800"><Icon name="GraduationCap" className="h-3.5 w-3.5" /> Ixitek University</Link>
             <Link to="/quick-order" className="flex items-center gap-1 hover:text-brand-700"><Icon name="ListChecks" className="h-3.5 w-3.5" /> Quick order</Link>
             <Link to="/track-order" className="flex items-center gap-1 hover:text-brand-700"><Icon name="Truck" className="h-3.5 w-3.5" /> Track order</Link>
             <Link to="/support" className="flex items-center gap-1 hover:text-brand-700"><Icon name="LifeBuoy" className="h-3.5 w-3.5" /> Help &amp; support</Link>
@@ -78,7 +79,7 @@ export default function Header() {
                 </button>
                 {accountOpen && (
                   <div className="absolute right-0 top-full z-50 mt-2 w-52 overflow-hidden rounded-xl border border-ink-100 bg-white py-1.5 text-sm shadow-elevated">
-                    {[["/account", "LayoutDashboard", "My account"], ["/account/orders", "Package", "Orders"], ["/account/quotes", "FileText", "Quotes & RFQs"], ["/account/wishlist", "Heart", "Wishlist"]].map(([to, ic, l]) => (
+                    {[["/account", "LayoutDashboard", "My account"], ["/account/orders", "Package", "Orders"], ["/account/quotes", "FileText", "Quotes & RFQs"], ["/account/wishlist", "Heart", "Wishlist"], ["/university", "GraduationCap", "My courses"]].map(([to, ic, l]) => (
                       <Link key={to} to={to} className="flex items-center gap-2 px-4 py-2 text-ink-700 hover:bg-ink-50"><Icon name={ic} className="h-4 w-4" /> {l}</Link>
                     ))}
                     {isAdmin && <Link to="/admin" className="flex items-center gap-2 border-t border-ink-100 px-4 py-2 text-ink-700 hover:bg-ink-50"><Icon name="ShieldCheck" className="h-4 w-4" /> Admin</Link>}

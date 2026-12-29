@@ -88,6 +88,30 @@ const AdminCrm = lazy(() => import("./pages/admin/ops/Crm.jsx"));
 const AdminCompanies = lazy(() => import("./pages/admin/ops/Companies.jsx"));
 const AdminProcurement = lazy(() => import("./pages/admin/ops/Procurement.jsx"));
 const AdminMonitoring = lazy(() => import("./pages/admin/Monitoring.jsx"));
+// Ixitek University (learner pages, staff preview, admin section)
+const University = lazy(() => import("./pages/university/University.jsx"));
+const UniversityCourse = lazy(() => import("./pages/university/CoursePage.jsx"));
+const UniversityRegister = lazy(() => import("./pages/university/Register.jsx"));
+const UniversityLearn = lazy(() => import("./pages/university/Learn.jsx"));
+const UniversityVerify = lazy(() => import("./pages/university/Verify.jsx"));
+const UniversityPreview = lazy(() => import("./pages/university/Preview.jsx"));
+const uni = (name) => lazy(() => import("./pages/admin/university/index.js").then((m) => ({ default: m[name] })));
+const UniOverview = uni("Overview");
+const UniCourses = uni("Courses");
+const UniCourseEdit = uni("CourseEdit");
+const UniModules = uni("Modules");
+const UniLessons = uni("Lessons");
+const UniLessonEdit = uni("LessonEdit");
+const UniVideos = uni("Videos");
+const UniExams = uni("Exams");
+const UniStudents = uni("Students");
+const UniStudent = uni("StudentDetail");
+const UniEnrollments = uni("Enrollments");
+const UniRetakes = uni("Retakes");
+const UniCertificates = uni("Certificates");
+const UniReports = uni("Reports");
+const UniSettings = uni("Settings");
+const UniActivity = uni("Activity");
 
 function PageFallback() {
   return (
@@ -159,6 +183,23 @@ export default function App() {
           <Route path="companies" element={<AdminCompanies />} />
           <Route path="procurement" element={<AdminProcurement />} />
           <Route path="monitoring" element={<AdminMonitoring />} />
+          <Route path="university" element={<UniOverview />} />
+          <Route path="university/courses" element={<UniCourses />} />
+          <Route path="university/courses/:id" element={<UniCourseEdit />} />
+          <Route path="university/modules" element={<UniModules />} />
+          <Route path="university/lessons" element={<UniLessons />} />
+          <Route path="university/lessons/:id" element={<UniLessonEdit />} />
+          <Route path="university/videos" element={<UniVideos />} />
+          <Route path="university/exams" element={<UniExams />} />
+          <Route path="university/exams/:lessonId" element={<UniExams />} />
+          <Route path="university/students" element={<UniStudents />} />
+          <Route path="university/students/:id" element={<UniStudent />} />
+          <Route path="university/enrollments" element={<UniEnrollments />} />
+          <Route path="university/retakes" element={<UniRetakes />} />
+          <Route path="university/certificates" element={<UniCertificates />} />
+          <Route path="university/reports" element={<UniReports />} />
+          <Route path="university/settings" element={<UniSettings />} />
+          <Route path="university/activity" element={<UniActivity />} />
         </Route>
 
         <Route element={<Layout />}>
@@ -205,6 +246,17 @@ export default function App() {
           <Route path="contact" element={<Contact />} />
           <Route path="enquiry" element={<Contact />} />
           <Route path="career" element={<Career />} />
+
+          {/* Ixitek University */}
+          <Route path="university" element={<University />} />
+          <Route path="university/courses/:slug" element={<UniversityCourse />} />
+          <Route path="university/register" element={<UniversityRegister />} />
+          <Route path="university/learn/:slug" element={<UniversityLearn />} />
+          <Route path="university/learn/:slug/:lessonId" element={<UniversityLearn />} />
+          <Route path="university/verify" element={<UniversityVerify />} />
+          <Route path="university/verify/:no" element={<UniversityVerify />} />
+          <Route path="university/preview/:courseId" element={<RequireAdminAuth><UniversityPreview /></RequireAdminAuth>} />
+          <Route path="university/preview/:courseId/:lessonId" element={<RequireAdminAuth><UniversityPreview /></RequireAdminAuth>} />
 
           {/* SAP / ERP micro-site */}
           <Route path="sap" element={<SapLayout />}>

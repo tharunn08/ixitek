@@ -98,4 +98,35 @@ export async function apiDownload(path, fallbackName = "download") {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Send one binary part (video upload) with progress. Resolves with the JSON answer. */
+export function apiSendBinary(path, blob, { method = "PUT", onProgress, signal } = {}) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, `${API_BASE}${path}`);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.setRequestHeader("Accept", "application/json");
+    const t = csrfToken();
+    if (t) xhr.setRequestHeader("X-CSRF-Token", t);
+    xhr.timeout = 5 * 60 * 1000;
+    if (onProgress) xhr.upload.onprogress = (e) => onProgress(e.loaded);
+    const fail = (message, status = 0, data = {}) => reject(new ApiError(message, status, { code: data.code, details: data.details }));
+    xhr.onload = () => {
+      let data = {};
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        /* a proxy error page */
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else fail(data.error || `Upload failed (${xhr.status}).`, xhr.status, data);
+    };
+    xhr.onerror = () => fail("The connection was interrupted.");
+    xhr.ontimeout = () => fail("The connection is too slow.");
+    xhr.onabort = () => reject(new DOMException("Aborted", "AbortError"));
+    signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(blob);
+  });
+}
+
 export { ApiError, API_BASE };

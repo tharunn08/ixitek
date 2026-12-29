@@ -8,6 +8,7 @@ import { Icon } from "../../lib/icons.jsx";
 import { useAdminAuth } from "../../context/AdminAuthContext.jsx";
 import { useNeedsAction } from "../../lib/useNeedsAction.js";
 import NeedsActionDot from "./NeedsActionDot.jsx";
+import UploadTray from "./university/UploadTray.jsx";
 
 // `todo` = [section key from /api/admin/attention, what is waiting there].
 const NAV = [
@@ -42,6 +43,24 @@ const NAV = [
     ],
   },
   {
+    section: "Ixitek University",
+    items: [
+      { to: "/admin/university", label: "University overview", icon: "GraduationCap", perm: "university.read", end: true },
+      { to: "/admin/university/courses", label: "Course management", icon: "BookOpen", perm: "university.read" },
+      { to: "/admin/university/modules", label: "Module management", icon: "Layers", perm: "university.read" },
+      { to: "/admin/university/lessons", label: "Lesson management", icon: "PlayCircle", perm: "university.read" },
+      { to: "/admin/university/videos", label: "Video library", icon: "Film", perm: "university.read", todo: ["universityVideos", "failed"] },
+      { to: "/admin/university/exams", label: "Exam & question bank", icon: "ListChecks", perm: "university.content" },
+      { to: "/admin/university/students", label: "Student management", icon: "Users", perm: "university.read" },
+      { to: "/admin/university/enrollments", label: "Enrollment management", icon: "UserPlus", perm: "university.read", todo: ["universityEnrollments", "to activate"] },
+      { to: "/admin/university/retakes", label: "Retake requests", icon: "RotateCcw", perm: "university.read", todo: ["universityRetakes", "to decide"] },
+      { to: "/admin/university/certificates", label: "Certificates", icon: "Award", perm: "university.read" },
+      { to: "/admin/university/reports", label: "Reports & analytics", icon: "BarChart3", perm: "university.read" },
+      { to: "/admin/university/settings", label: "University settings", icon: "Settings2", perm: "university.read" },
+      { to: "/admin/university/activity", label: "Activity logs", icon: "ScrollText", perm: "university.read" },
+    ],
+  },
+  {
     section: "Commercial",
     items: [
       { to: "/admin/pricing", label: "Pricing & margins", icon: "Percent", perm: "pricing.read_cost" },
@@ -71,6 +90,10 @@ export default function AdminShell() {
   const location = useLocation();
   const waiting = useNeedsAction();
   useEffect(() => setOpen(false), [location.pathname]);
+  // The menu is longer than the screen: keep the current page's entry visible.
+  useEffect(() => {
+    document.querySelector('aside a[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  }, [location.pathname, open]);
 
   const nav = (
     <nav aria-label="Admin" className="flex flex-col gap-5 px-3 py-4">
@@ -140,6 +163,7 @@ export default function AdminShell() {
           </Suspense>
         </main>
       </div>
+      <UploadTray />
     </div>
   );
 }

@@ -164,6 +164,23 @@ import {
   Store,
   ListChecks,
   PhoneCall,
+  // Ixitek University
+  GripVertical,
+  Volume2,
+  VolumeX,
+  Play,
+  Pause,
+  Maximize,
+  Minimize,
+  Captions,
+  Copy,
+  Film,
+  Video,
+  CalendarClock,
+  ChevronUp,
+  CloudUpload,
+  Smartphone,
+  Settings,
 } from "lucide-react";
 
 // LinkedIn is a brand mark, not part of the lucide icon set — provided as a
@@ -353,6 +370,22 @@ export const iconMap = {
   Store,
   ListChecks,
   PhoneCall,
+  GripVertical,
+  Volume2,
+  VolumeX,
+  Play,
+  Pause,
+  Maximize,
+  Minimize,
+  Captions,
+  Copy,
+  Film,
+  Video,
+  CalendarClock,
+  ChevronUp,
+  CloudUpload,
+  Smartphone,
+  Settings,
 };
 
 export function Icon({ name, ...props }) {
