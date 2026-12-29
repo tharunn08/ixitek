@@ -138,6 +138,7 @@ test("staff preview: ranges, details, search and every filter, alone and combine
   assert.equal(await total("q=OSFP"), 3);
   assert.equal(await total("q=Twin"), 3, "range name");
   assert.equal(await total("q=REF-0002"), 1);
+  assert.equal(await total("q=1600G"), 1, "1600G finds 1.6T products");
   const one = async (o) => total(`f=${f(o)}`);
   assert.equal(await one({ form_factor: ["SFP+"] }), 3);
   assert.equal(await one({ form_factor: ["OSFP"] }), 3);

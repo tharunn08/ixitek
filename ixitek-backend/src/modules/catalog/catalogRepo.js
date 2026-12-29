@@ -195,6 +195,7 @@ const SYNONYMS = {
   adaptor: ["adapter", "adaptor", "coupler"],
   qsfpdd: ["qsfp-dd", "qsfpdd"],
   sfpplus: ["sfp+"],
+  "1600g": ["1.6t", "1600g"],
 };
 
 function normalizeQuery(q) {

@@ -82,7 +82,10 @@ export default function TransceiverDetail({ p, compared, onCompare }) {
 
             <Table title="Specifications" rows={[["Part number", p.sku], ...t.specs.map((s) => [s.label, s.value]), ...p.specifications.map((s) => [s.label, s.value]), ["Country of origin", p.countryOfOrigin], ["HS code", p.hsCode], ["Weight", p.weightKg && `${Number(p.weightKg)} kg`], ["Warranty", p.warrantyMonths && `${p.warrantyMonths} months`]]} />
             {t.specs.some((s) => s.code === "heatsink") && (
-              <p className="mt-2 text-xs leading-relaxed text-ink-500">IHS (finned) and RHS (flat-top) versions are separate products. Check which heatsink your host accepts before ordering.</p>
+              <p className="mt-2 text-xs leading-relaxed text-ink-500">IHS (finned) and RHS (flat-top) versions are not interchangeable. Check which heatsink your host accepts before ordering.</p>
+            )}
+            {t.specs.some((s) => s.code === "connector" && s.value.includes("MPO-12/APC")) && (
+              <p className="mt-2 text-xs leading-relaxed text-ink-500">Requires MPO-12/APC trunk cables.</p>
             )}
             <Table title="Compatibility" rows={compatibility} />
             {c.reference && <p className="mt-2 text-xs leading-relaxed text-ink-500">The reference is given for cross-checking only. It does not mean the product is made or certified by NVIDIA.</p>}
