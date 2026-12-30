@@ -15,6 +15,7 @@ const log = require("../../../core/logger.js");
 const options = require("../options.js");
 const keys = require("./keys.js");
 const ffmpeg = require("./ffmpeg.js");
+const keepAwake = require("../../../core/keepAwake.js");
 
 const WORKER_ID = `${os.hostname()}:${process.pid}`.slice(0, 80);
 const MAX_ATTEMPTS = 3;
@@ -23,6 +24,7 @@ const SEGMENT_SECONDS = 6;
 const MAX_DURATION_MS = 6 * 3600 * 1000;
 let timer = null;
 let busy = false;
+let stopping = false;
 
 async function claim() {
   return tx(async (conn) => {
@@ -138,17 +140,23 @@ async function fail(v, err) {
 async function runOne() {
   const v = await claim();
   if (!v) return false;
+  const release = keepAwake.hold();
   try {
     await process1(v);
     await audit.record({ actorEmail: "system", action: "university.video.processed", entityType: "university_video", entityId: v.video_id, after: { version: v.version_no } });
     await require("./videos.js").afterProcessed(v.id);
   } catch (err) {
-    await fail(v, err);
+    // A restart of the app is not the video's fault: put it back without using up a try.
+    if (stopping) await query("UPDATE uni_video_versions SET processing_status = 'queued', attempts = GREATEST(attempts - 1, 0), progress_percent = 0, locked_by = NULL WHERE id = :id AND locked_by = :w", { id: v.id, w: WORKER_ID });
+    else await fail(v, err);
+  } finally {
+    release();
   }
-  return true;
+  return !stopping;
 }
 
 async function drain(max = 50) {
+  stopping = false;
   let n = 0;
   while (n < max && (await runOne())) n++;
   return n;
@@ -181,6 +189,7 @@ function start() {
 function stop() {
   if (timer) clearInterval(timer);
   timer = null;
+  stopping = true;
   ffmpeg.killAll();
 }
 

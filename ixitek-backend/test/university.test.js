@@ -232,6 +232,52 @@ test("work left by a stopped server is picked up again", async () => {
   assert.equal(ok(await content.get(`${A}/videos/${S.v2}`)).video.status, "ready");
 });
 
+test("a restart in the middle of processing puts the video back without using up a try", async () => {
+  const [row] = await db.query("SELECT id FROM uni_video_versions WHERE video_id = :v ORDER BY version_no DESC LIMIT 1", { v: S.v2 });
+  const state = () => db.one("SELECT processing_status, attempts, locked_by, error_message FROM uni_video_versions WHERE id = :id", { id: row.id });
+  await db.query("UPDATE uni_video_versions SET processing_status = 'queued', attempts = 0, locked_by = NULL WHERE id = :id", { id: row.id });
+  for (let round = 0; round < 4; round++) {
+    const work = worker.drain();
+    while ((await state()).processing_status !== "processing") await new Promise((r) => setTimeout(r, 10));
+    const stopper = setInterval(() => worker.stop(), 20); // whichever step is running
+    assert.equal(await work, 0);
+    clearInterval(stopper);
+    assert.deepEqual({ ...(await state()) }, { processing_status: "queued", attempts: 0, locked_by: null, error_message: null }, `round ${round}`);
+  }
+  assert.equal(await worker.drain(), 1);
+  assert.equal(ok(await content.get(`${A}/videos/${S.v2}`)).video.status, "ready");
+});
+
+test("the app calls its own address only while it has work to do", async () => {
+  const keepAwake = require("../src/core/keepAwake.js");
+  const hits = [];
+  const site = require("node:http").createServer((req, res) => (hits.push(req.url), res.end("{}"))).listen(0);
+  const url = `http://127.0.0.1:${site.address().port}`;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    const a = keepAwake.hold({ url, everyMs: 15 });
+    const b = keepAwake.hold({ url, everyMs: 15 });
+    await wait(80);
+    a();
+    a();
+    const during = hits.length;
+    assert.ok(during >= 2 && hits.every((h) => h.startsWith("/api/health?awake=")), hits.join());
+    await wait(60);
+    assert.ok(hits.length > during, "still awake for the second holder");
+    b();
+    await wait(30);
+    const after = hits.length;
+    await wait(60);
+    assert.equal(hits.length, after, "silent when nothing is running");
+    const off = keepAwake.hold({ everyMs: 5 });
+    await wait(30);
+    off();
+    assert.equal(hits.length, after, "never outside production");
+  } finally {
+    site.close();
+  }
+});
+
 test("several videos can be assigned to lessons at once, and reassigned", async () => {
   refused(await content.post(`${A}/videos/bulk-assign`).send({ assignments: [{ videoId: S.v1, lessonId: S.l1 }, { videoId: S.v2, lessonId: S.l1 }] }), 400, /same lesson/);
   const u3 = await uploadAndProcess(content, S.videoB, { title: "Third", fingerprint: "third" });
@@ -575,7 +621,7 @@ test("an unpublished lesson disappears for everyone, also for learners on an old
 test("scheduled lessons and courses are published at their time; failures are shown", async () => {
   refused(await content.put(`${A}/courses/${S.advanced}/schedule`).send({ publishAt: new Date(Date.now() - 1000).toISOString() }), 422, /future/);
   ok(await content.put(`${A}/courses/${S.advanced}/schedule`).send({ publishAt: new Date(Date.now() + 3600e3).toISOString() }));
-  await maintenance.tick();
+  assert.equal((await maintenance.tick()).awake, true, "stays awake on the day of a scheduled publication");
   assert.equal(ok(await content.get(`${A}/courses/${S.advanced}`)).course.status, "draft", "not before its time");
   await db.query("UPDATE uni_courses SET publish_at = DATE_SUB(CURRENT_TIMESTAMP(3), INTERVAL 1 SECOND) WHERE id = :id", { id: S.advanced });
   await maintenance.tick();
@@ -588,6 +634,7 @@ test("scheduled lessons and courses are published at their time; failures are sh
   ok(await content.put(`${A}/courses/${S.advanced}/schedule`).send({ publishAt: new Date(Date.now() + 3600e3).toISOString() }));
   await db.query("UPDATE uni_courses SET publish_at = DATE_SUB(CURRENT_TIMESTAMP(3), INTERVAL 1 SECOND) WHERE id = :id", { id: S.advanced });
   await maintenance.tick();
+  assert.equal((await maintenance.tick()).awake, false);
   c = ok(await content.get(`${A}/courses/${S.advanced}`)).course;
   assert.deepEqual([c.status, c.publishAt, c.publishError, c.modules[0].lessons[0].status], ["published", null, null, "published"]);
   refused(await S.asha.post(`${U}/courses/advanced/enroll`), 403, /Complete “Fiber Optics Test” first/);

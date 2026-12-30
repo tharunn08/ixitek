@@ -54,6 +54,8 @@ Upload, processing and publishing are three separate states. A video that is rea
 
 **Processing time** depends on the CPU. On shared hosting a one-hour video can take several hours, and it runs next to the website. For long videos, set the best quality to 720p in the settings, upload at quiet times, or use a VPS.
 
+**Hosts that put idle apps to sleep:** Hostinger stops a Node app after five minutes without a request. While a video is processed, and during the 24 hours before a scheduled publication, the app opens its own `PUBLIC_SITE_URL/api/health` every two minutes to stay awake. If the app is restarted anyway, the video goes back into the queue and starts again. This does not count as a failed try.
+
 ### What the protection covers
 
 - There are no public video addresses. Links are signed, tied to one learner and one playback session, and expire after a few minutes.

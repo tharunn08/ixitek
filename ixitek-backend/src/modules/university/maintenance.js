@@ -11,12 +11,20 @@ const progress = require("./learning/progress.js");
 const uploads = require("./media/uploads.js");
 const videos = require("./media/videos.js");
 const worker = require("./media/worker.js");
+const keepAwake = require("../../core/keepAwake.js");
+
+const AWAKE_HOURS = 24;
+let release = null;
 
 /** Every 30 seconds: publish what is due and hand in expired exams. */
 async function tick() {
   const published = await publishing.runDue();
   const expired = await exams.expireOpen();
-  return { published, expired };
+  // A sleeping app publishes late, so stay awake during the day before.
+  const due = await publishing.dueWithin(AWAKE_HOURS);
+  if (due && !release) release = keepAwake.hold();
+  if (!due && release) release = release() || null;
+  return { published, expired, awake: due };
 }
 
 jobs.register("university.recalculate", async ({ courseId }) => {
@@ -51,6 +59,7 @@ function start() {
 function stop() {
   if (timer) clearInterval(timer);
   timer = null;
+  if (release) release = release() || null;
   worker.stop();
 }
 

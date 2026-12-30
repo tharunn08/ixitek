@@ -368,6 +368,16 @@ async function schedule(type, id, at, ctx) {
 }
 
 /** Publish everything that is due. A failure is shown on the item and never blocks the others. */
+/** Is a scheduled publication due within the next `hours`? */
+async function dueWithin(hours) {
+  const r = await one(
+    `SELECT EXISTS(SELECT 1 FROM uni_courses WHERE publish_at IS NOT NULL AND publish_error IS NULL AND publish_at <= DATE_ADD(CURRENT_TIMESTAMP(3), INTERVAL :h HOUR))
+         OR EXISTS(SELECT 1 FROM uni_lessons WHERE publish_at IS NOT NULL AND publish_error IS NULL AND publish_at <= DATE_ADD(CURRENT_TIMESTAMP(3), INTERVAL :h HOUR)) AS due`,
+    { h: hours }
+  );
+  return Boolean(Number(r.due));
+}
+
 async function runDue() {
   let done = 0;
   for (const [type, table, fn] of [["lesson", "uni_lessons", publishLesson], ["course", "uni_courses", (id, ctx) => publishCourse(id, ctx, { includeReady: true })]]) {
@@ -510,6 +520,6 @@ async function hasChanges(type, e, conn = null) {
 }
 
 module.exports = {
-  publishCourse, publishModule, publishLesson, publishVideo, publishExam, setStatus, schedule, runDue, restore, hasChanges, lessonProblems, manifest,
+  publishCourse, publishModule, publishLesson, publishVideo, publishExam, setStatus, schedule, runDue, dueWithin, restore, hasChanges, lessonProblems, manifest,
   courseFields, moduleSnapshot, lessonSnapshot, examSnapshot, videoSnapshot, latestVideoContentVersion, publishedLessonsWhere,
 };
