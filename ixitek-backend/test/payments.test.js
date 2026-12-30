@@ -361,3 +361,101 @@ test("finance admin: status, payments ledger with fees, settings audit", async (
   assert.equal((await staff.get("/api/admin/finance/payments")).status, 403);
   void settings;
 });
+
+test("email: mailbox saved in Admin — checked first, encrypted, owner only, environment wins", async () => {
+  const seen = [];
+  const inbox = [];
+  const tls = new SMTPServer({
+    secure: true,
+    onAuth(auth, _s, cb) {
+      seen.push(auth.username);
+      return auth.username === "sales@test.local" && auth.password === "right-password" ? cb(null, { user: auth.username }) : cb(new Error("Invalid login"));
+    },
+    onData(stream, session, cb) {
+      let raw = "";
+      stream.on("data", (c) => (raw += c));
+      stream.on("end", () => (inbox.push({ from: session.envelope.mailFrom.address, to: session.envelope.rcptTo.map((r) => r.address), raw }), cb()));
+    },
+  });
+  tls.on("error", () => {}); // the site hangs up on an untrusted certificate
+  await new Promise((r) => tls.listen(0, "127.0.0.1", r));
+  const port = tls.server.address().port;
+  const url = "/api/admin/finance/email-account";
+  const good = { address: "Sales@Test.local", password: "right-password", host: "127.0.0.1", port, secure: true };
+  const saved = process.env.EMAIL_PROVIDER;
+  const superAdmin = await agentFor(server, await createUser("super_admin"));
+  try {
+    process.env.EMAIL_PROVIDER = "log";
+    assert.equal((await owner.put(url).send(good)).status, 409, "server variables win");
+    delete process.env.EMAIL_PROVIDER;
+
+    for (const a of [staff, superAdmin]) {
+      assert.equal((await a.put(url).send(good)).status, 403);
+      assert.equal((await a.post(`${url}/test`).send({ to: "x@test.local" })).status, 403);
+      assert.equal((await a.del(url)).status, 403);
+    }
+    const none = await owner.get(url);
+    assert.equal(none.body.source, "none");
+    assert.equal(none.body.canEdit, true);
+
+    const empty = await owner.put(url).send({ address: "nope", host: "bad host", port: 0 });
+    assert.equal(empty.status, 422);
+    assert.deepEqual(Object.keys(empty.body.details).sort(), ["address", "host", "password", "port"]);
+
+    // The certificate of the mail server is checked unless the environment says otherwise.
+    const untrusted = await owner.put(url).send(good);
+    assert.equal(untrusted.status, 400);
+    assert.match(untrusted.body.error, /No secure connection/);
+    process.env.SMTP_TLS_REJECT_UNAUTHORIZED = "false";
+
+    const wrong = await owner.put(url).send({ ...good, password: "wrong-password" });
+    assert.equal(wrong.status, 400);
+    assert.match(wrong.body.error, /did not accept this address and password/);
+    assert.equal((await owner.get(url)).body.source, "none", "nothing saved after a failed check");
+
+    const ok = await owner.put(url).send(good);
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.account.address, "sales@test.local");
+    assert.equal(ok.body.status.delivers, true);
+    const everywhere = JSON.stringify([ok.body, (await owner.get(url)).body, (await owner.get("/api/admin/finance/settings")).body, await db.query("SELECT * FROM settings"), await db.query("SELECT * FROM audit_logs")]);
+    assert.ok(!everywhere.includes("right-password"), "password is never stored or returned in the clear");
+    assert.ok(!JSON.stringify([ok.body, (await owner.get(url)).body]).includes('"ct"'), "not even encrypted");
+
+    const t = await owner.post(`${url}/test`).send({ to: "owner@test.local" });
+    assert.equal(t.status, 200, JSON.stringify(t.body));
+    assert.equal(inbox[0].from, "sales@test.local");
+    const id = await email.queue("invoice_issued", "buyer2@test.local", { invoiceNumber: "N-1", type: "tax_invoice", orderNumber: "X", total: "1.00", currency: "USD", token: "t" }, { key: "admin-mailbox" });
+    await jobs.drain();
+    assert.equal((await db.one("SELECT status FROM email_messages WHERE id = :id", { id })).status, "sent");
+    assert.ok(inbox.some((m) => m.to.includes("buyer2@test.local")));
+
+    // Without a new password the saved one is reused, but only for the same server and mailbox.
+    assert.equal((await owner.put(url).send({ ...good, password: "" })).status, 200);
+    const count = seen.length;
+    const moved = await owner.put(url).send({ ...good, password: "", host: "localhost" });
+    assert.equal(moved.status, 422);
+    assert.ok(moved.body.details.password);
+    assert.equal(seen.length, count, "the saved password is not sent to another server");
+
+    // Another JWT_SECRET: a clear message instead of a crash.
+    const { config } = require("../src/core/config.js");
+    const secret = config.auth.jwtSecret;
+    config.auth.jwtSecret = "another-secret-another-secret-another-1";
+    try {
+      const st = await email.status();
+      assert.deepEqual([st.delivers, st.missing], [false, ["mailbox password"]]);
+      await assert.rejects(email.deliver({ to_email: "a@test.local", subject: "s", body_html: "h", body_text: "t" }, []), /Enter it again/);
+    } finally {
+      config.auth.jwtSecret = secret;
+    }
+
+    assert.equal((await owner.del(url)).status, 200);
+    assert.equal((await owner.get(url)).body.source, "none");
+    assert.equal((await owner.del(url)).status, 404);
+  } finally {
+    delete process.env.SMTP_TLS_REJECT_UNAUTHORIZED;
+    process.env.EMAIL_PROVIDER = saved || "log";
+    email.resetTransport();
+    await new Promise((r) => tls.close(r));
+  }
+});

@@ -245,7 +245,7 @@ router.get("/settings", ah(async (req, res) => {
     settings: await options.load(),
     system: {
       processor: bin ? { available: true, version: bin.version } : { available: false }, waiting: await worker.pending(), freeBytes: await storage.driver().freeBytes(),
-      storagePersistent: Boolean(process.env.STORAGE_DIR) || !config.isProd, ownMediaSecret: Boolean(process.env.MEDIA_KEY_SECRET), emailConfigured: !["", "none", undefined].includes(process.env.EMAIL_PROVIDER),
+      storagePersistent: config.storage.persistent, ownMediaSecret: Boolean(process.env.MEDIA_KEY_SECRET), emailConfigured: (await require("../email/emailService.js").status()).delivers,
       protection: { encryptedStreaming: true, signedUrls: true, watermark: true, drm: false },
     },
   });

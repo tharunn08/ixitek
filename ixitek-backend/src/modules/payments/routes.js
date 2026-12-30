@@ -14,6 +14,7 @@ const rzp = require("./razorpay.js");
 const orders = require("../commerce/orderService.js");
 const invoices = require("../documents/invoiceService.js");
 const email = require("../email/emailService.js");
+const mailAccount = require("../email/mailAccount.js");
 const { ah, badRequest, notFound } = require("../../core/errors.js");
 
 // ── Public ────────────────────────────────────────────────────────────────
@@ -102,7 +103,7 @@ async function orderIdByNumber(n) {
 adminRouter.get("/status", requirePermission("finance.read"), ah(async (req, res) => {
   const seller = await invoices.sellerReady();
   const pending = await one("SELECT COUNT(*) AS c FROM email_messages WHERE status IN ('queued','sending','failed')");
-  res.json({ razorpay: { configured: rzp.isConfigured(), mode: rzp.mode(), webhookSecretSet: Boolean(rzp.cfg().webhookSecret) }, email: { ...email.status(), notSent: Number(pending.c) }, seller: { ready: seller.ready, missing: seller.missing } });
+  res.json({ razorpay: { configured: rzp.isConfigured(), mode: rzp.mode(), webhookSecretSet: Boolean(rzp.cfg().webhookSecret) }, email: { ...(await email.status()), notSent: Number(pending.c) }, seller: { ready: seller.ready, missing: seller.missing } });
 }));
 
 adminRouter.get("/orders/:number/payments", requirePermission("orders.read"), ah(async (req, res) => {
@@ -195,7 +196,7 @@ adminRouter.get("/emails", requirePermission("email.manage"), ah(async (req, res
   if (req.query.q) (where.push("(to_email LIKE :q OR subject LIKE :q OR related_id LIKE :q)"), (p.q = `%${String(req.query.q).slice(0, 80)}%`));
   const rows = await query(`SELECT id, template, to_email, subject, status, provider, attempts, last_error, related_type, related_id, resend_of, created_at, sent_at FROM email_messages WHERE ${where.join(" AND ")} ORDER BY id DESC LIMIT ${lim} OFFSET ${off}`, p);
   const total = await one(`SELECT COUNT(*) c FROM email_messages WHERE ${where.join(" AND ")}`, p);
-  res.json({ total: Number(total.c), status: email.status(), emails: rows.map((r) => ({ id: String(r.id), template: r.template, to: r.to_email, subject: r.subject, status: r.status, provider: r.provider, attempts: r.attempts, lastError: r.last_error, related: r.related_type ? { type: r.related_type, id: r.related_id } : null, resendOf: r.resend_of ? String(r.resend_of) : null, createdAt: r.created_at, sentAt: r.sent_at })) });
+  res.json({ total: Number(total.c), status: await email.status(), emails: rows.map((r) => ({ id: String(r.id), template: r.template, to: r.to_email, subject: r.subject, status: r.status, provider: r.provider, attempts: r.attempts, lastError: r.last_error, related: r.related_type ? { type: r.related_type, id: r.related_id } : null, resendOf: r.resend_of ? String(r.resend_of) : null, createdAt: r.created_at, sentAt: r.sent_at })) });
 }));
 
 adminRouter.get("/emails/:id", requirePermission("email.manage"), ah(async (req, res) => {
@@ -209,6 +210,34 @@ adminRouter.post("/emails/:id/resend", requirePermission("email.manage"), ah(asy
   if (!id) throw notFound("Email not found.");
   await audit.record({ req, action: "email.resend", entityType: "email", entityId: req.params.id, after: { newId: String(id), to: req.body && req.body.to } });
   res.status(201).json({ id: String(id) });
+}));
+
+// ── Sending mailbox (owner only). The password goes in and never comes out. ──
+adminRouter.get("/email-account", requirePermission("email.manage"), ah(async (req, res) => {
+  res.json({ ...(await mailAccount.view()), status: await email.status(), canEdit: await can(req.user, "settings.manage") });
+}));
+const mailLimiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false, message: { error: "Too many attempts. Wait ten minutes and try again." } });
+adminRouter.put("/email-account", requirePermission("settings.manage"), mailLimiter, ah(async (req, res) => {
+  const { before, after } = await mailAccount.save(req.body || {}, req.user.id);
+  email.resetTransport();
+  await audit.record({ req, action: "email.account_save", entityType: "settings", entityId: "email.smtp_account", before, after });
+  res.json({ ...(await mailAccount.view()), status: await email.status() });
+}));
+adminRouter.delete("/email-account", requirePermission("settings.manage"), ah(async (req, res) => {
+  const before = await mailAccount.remove(req.user.id);
+  if (!before) throw notFound("No mailbox is saved.");
+  email.resetTransport();
+  await audit.record({ req, action: "email.account_remove", entityType: "settings", entityId: "email.smtp_account", before });
+  res.json({ ok: true });
+}));
+adminRouter.post("/email-account/test", requirePermission("settings.manage"), mailLimiter, ah(async (req, res) => {
+  const to = String((req.body && req.body.to) || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw badRequest("Enter a valid email address.");
+  const st = await email.status();
+  if (!st.delivers) throw badRequest("Email is not set up yet.");
+  await email.sendTest(to);
+  await audit.record({ req, action: "email.test", entityType: "settings", entityId: "email.smtp_account", after: { to } });
+  res.json({ ok: true, to, from: st.from });
 }));
 
 // ── GST report (tax invoices and credit notes with Indian GST) ──

@@ -54,7 +54,7 @@ export default function Monitoring() {
             <Stat label="Payment failures (24h)" value={num(d.payments.failedLast24h)} tone={d.payments.failedLast24h ? "amber" : "ink"} hint={`${d.payments.webhookFailures} webhook errors`} />
             <Stat label="HTTP 500s (24h)" value={num(d.events.last24h.http_500 || 0)} tone={d.events.last24h.http_500 ? "red" : "ink"} hint={`${d.events.last24h.db_error || 0} DB errors`} />
           </div>
-          {!d.email.provider.delivers && <Notice tone="amber" icon="Mail">Emails are not being delivered: provider “{d.email.provider.provider}”{d.email.provider.missing.length ? `, missing ${d.email.provider.missing.join(", ")}` : ""}. Configure EMAIL_PROVIDER (see the deployment guide).</Notice>}
+          {!d.email.provider.delivers && <Notice tone="amber" icon="Mail">Emails are not being delivered: provider “{d.email.provider.provider}”{d.email.provider.missing.length ? `, missing ${d.email.provider.missing.join(", ")}` : ""}. Set up a mailbox in Finance → Emails.</Notice>}
           <Card title="Backups" actions={can("backups.manage") && <div className="flex gap-2"><Btn size="sm" icon="HardDrive" disabled={busy} onClick={() => act("/api/admin/monitoring/backups/run", "Backup created and verified.")}>Back up now</Btn><Btn size="sm" icon="RotateCcw" disabled={busy || !b.restoreTestConfigured} onClick={() => act("/api/admin/monitoring/backups/restore-test", "Restore test queued — refresh in a minute.")}>Run restore test</Btn></div>}>
             <div className="grid gap-3 text-sm md:grid-cols-3">
               <div>

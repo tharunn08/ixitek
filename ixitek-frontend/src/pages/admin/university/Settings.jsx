@@ -57,7 +57,7 @@ function System({ sys }) {
           {row(sys.processor.available, "Video processing", sys.processor.available ? `Ready (ffmpeg ${sys.processor.version}). ${sys.waiting ? `${sys.waiting} waiting.` : "Nothing waiting."}` : "ffmpeg was not found on the server. Reinstall the packages or set FFMPEG_PATH. Until then videos cannot be played.")}
           {row(sys.storagePersistent, "Private storage", sys.storagePersistent ? "Outside the public website folder." : "STORAGE_DIR is not set on the server. Videos could be lost at the next deployment. Set it to a folder outside the app.")}
           {row(sys.freeBytes === null || sys.freeBytes > 5 * 1024 ** 3, "Free disk space", sys.freeBytes === null ? "Not reported by this server." : `${fileSize(sys.freeBytes)} free. A video needs about twice its file size.`)}
-          {row(sys.emailConfigured, "Emails", sys.emailConfigured ? "Certificates, enrolments and retake decisions are sent by email." : "No email provider is set, so learners do not get emails.")}
+          {row(sys.emailConfigured, "Emails", sys.emailConfigured ? "Certificates, enrolments and retake decisions are sent by email." : "No mailbox is set up, so learners do not get emails. Set one up in Finance → Emails.")}
           {row(true, "Encrypted streaming", "AES-128 encrypted HLS, links that expire after minutes, sign-in required, moving watermark with name and email.")}
           {row(false, "DRM and screen recording", "Not a DRM service (Widevine, FairPlay). That needs a contract with a DRM provider. No browser can fully prevent screen recording; the watermark shows who recorded it.")}
         </ul>

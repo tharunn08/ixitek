@@ -6,6 +6,7 @@ import { API_BASE } from "../../../lib/api.js";
 import { useAdminAuth } from "../../../context/AdminAuthContext.jsx";
 import { Icon } from "../../../lib/icons.jsx";
 import { PageHeader, Tabs, Table, Pagination, SearchInput, Btn, Pill, Drawer, Field, inputCls, ErrorBanner, Notice, Card, Stat, useApi, useDebounced, dt, num } from "../../../components/admin/kit/index.jsx";
+import { EmailAccountCard } from "../../../components/admin/EmailAccountCard.jsx";
 import { money, StatusPill, label, useAction, dateOnly } from "./common.jsx";
 
 const LIMIT = 50;
@@ -25,16 +26,17 @@ export default function Finance() {
     ...(can("finance.read") ? [{ id: "settings", label: "Business settings" }] : []),
   ];
   const [tab, setTab] = useState(tabs[0]?.id || "");
+  const [statusRev, setStatusRev] = useState(0); // reload the status cards after a mailbox change
   return (
     <div className="flex flex-col gap-5">
       <PageHeader icon="Wallet" title="Finance" subtitle="Payment gateway and email status, payment reconciliation, the invoice register, the outgoing email log and the business details printed on invoices." />
-      {can("finance.read") && <StatusPanel />}
+      {can("finance.read") && <StatusPanel key={statusRev} />}
       {!tabs.length && <Notice tone="amber" icon="Lock">You don’t have access to finance data. Ask an owner for the finance.read or email.manage permission.</Notice>}
       {tabs.length > 0 && <Tabs tabs={tabs} value={tab} onChange={setTab} />}
       {tab === "payments" && <PaymentsTab />}
       {tab === "invoices" && <InvoicesTab />}
       {tab === "gst" && <GstTab />}
-      {tab === "emails" && <EmailsTab />}
+      {tab === "emails" && <EmailsTab onAccountChange={() => setStatusRev((n) => n + 1)} />}
       {tab === "settings" && <SettingsTab />}
     </div>
   );
@@ -73,7 +75,7 @@ function StatusPanel() {
       {rz.configured && !rz.webhookSecretSet && <Notice tone="amber" icon="ShieldAlert">Set <code>RAZORPAY_WEBHOOK_SECRET</code> and point the Razorpay webhook to <code>/api/webhooks/razorpay</code> so payments that complete after the browser closes are still captured.</Notice>}
       {!em.delivers && (
         <Notice tone="amber" icon="Mail">
-          Emails are not being delivered (provider “{em.provider}”). {em.missing?.length ? <>Set these server variables: <code>{em.missing.join(", ")}</code>. </> : <>Configure <code>EMAIL_PROVIDER</code> (smtp, resend or sendgrid) and <code>EMAIL_FROM</code>. </>}
+          Emails are not being delivered. {em.source === "environment" && em.missing?.length ? <>Set these server variables: <code>{em.missing.join(", ")}</code>. </> : <>Set up a mailbox in the Emails tab. </>}
           Messages are kept in the email log and can be resent once delivery works.
         </Notice>
       )}
@@ -204,7 +206,7 @@ function InvoicesTab() {
   );
 }
 
-function EmailsTab() {
+function EmailsTab({ onAccountChange }) {
   const [status, setStatus] = useState("");
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
@@ -214,6 +216,7 @@ function EmailsTab() {
   const list = useApi(`/api/admin/finance/emails?${qsOf({ status, q: dq, page, limit: LIMIT })}`);
   return (
     <div className="flex flex-col gap-4">
+      <EmailAccountCard onChange={onAccountChange} />
       <div className="flex flex-col gap-2 md:flex-row">
         <SearchInput value={q} onChange={setQ} placeholder="Recipient, subject or related record" className="md:w-96" />
         <select className={`${inputCls} md:w-44`} value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Email status">

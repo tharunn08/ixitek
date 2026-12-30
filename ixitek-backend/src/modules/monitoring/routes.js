@@ -50,7 +50,7 @@ router.get("/", ah(async (req, res) => {
     app: { env: config.env, node: process.version, uptimeSec: Math.round(process.uptime()), rssMb: Math.round(mem.rss / 1048576), heapMb: Math.round(mem.heapUsed / 1048576), pid: process.pid },
     database: { ok: dbOk, latencyMs: dbMs, slowQueryThresholdMs: config.db.slowQueryMs },
     jobs: { byStatus: obj(jobStats), oldestQueuedSec: oldest && oldest.age !== null ? Number(oldest.age) : null, workerEnabled: config.jobs.enabled },
-    email: { last7Days: obj(emailStats), provider: require("../email/emailService.js").status() },
+    email: { last7Days: obj(emailStats), provider: await require("../email/emailService.js").status() },
     payments: { failedLast24h: Number(payFail.n), webhookFailures: Number(webhookFail.n) },
     events: { last24h: obj(events24, "event_type"), last7d: obj(events7, "event_type") },
     backups: {
