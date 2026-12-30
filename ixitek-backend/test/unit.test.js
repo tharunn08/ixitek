@@ -44,3 +44,19 @@ test("import validation: errors, warnings, SKU never altered", () => {
   assert.ok(noValue.warnings.some((w) => w.includes("Request a Quote")));
   assert.equal(noValue.data.imageUrl, null);
 });
+
+test("storage folder: survives releases without STORAGE_DIR when backups are outside the app", () => {
+  const { storageDir } = require("../src/core/config.js");
+  const root = "/home/u1/domains/site.com/hbuilds/versions/abc/nodejs/ixitek-backend";
+  const inApp = `${root}/data/storage`;
+  const prod = { NODE_ENV: "production", BACKUP_DIR: "/home/u1/domains/site.com/site-backups" };
+  const empty = () => false;
+  assert.deepEqual(storageDir(prod, root, empty), { dir: "/home/u1/domains/site.com/ixitek-storage", source: "BACKUP_DIR" });
+  assert.deepEqual(storageDir({ ...prod, STORAGE_DIR: "/data/files" }, root, empty), { dir: "/data/files", source: "STORAGE_DIR" });
+  assert.equal(storageDir({ ...prod, NODE_ENV: "development" }, root, empty).dir, inApp);
+  assert.equal(storageDir({ NODE_ENV: "production" }, root, empty).dir, inApp, "no backup folder");
+  assert.equal(storageDir(prod, root, () => true).dir, inApp, "existing files are never orphaned");
+  assert.equal(storageDir({ ...prod, BACKUP_DIR: "./data/backups" }, root, empty).dir, inApp, "backups inside the app");
+  assert.equal(storageDir({ ...prod, BACKUP_DIR: "/home/u1/domains/site.com/public_html/backups" }, root, empty).dir, inApp, "never in a public web folder");
+  assert.equal(storageDir({ ...prod, BACKUP_DIR: "/backups" }, root, empty).dir, inApp, "never in the file system root");
+});

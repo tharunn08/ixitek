@@ -23,6 +23,29 @@ function bool(v, d = false) {
 
 const backendRoot = path.join(__dirname, "..", "..");
 
+const holdsFiles = (dir) => fs.existsSync(dir) && fs.readdirSync(dir).some((n) => n !== "img-cache"); // the image cache rebuilds itself
+
+/**
+ * Folder for uploads and videos.
+ *  1. STORAGE_DIR.
+ *  2. `ixitek-storage` next to BACKUP_DIR, when BACKUP_DIR is outside the app
+ *     and outside a public web folder. Hosts that build every release into a
+ *     new folder (Hostinger) would otherwise lose the files.
+ *  3. data/storage inside the app: development, or when it already holds files.
+ */
+function storageDir(e, root, hasFiles = holdsFiles) {
+  const inApp = path.join(root, "data", "storage");
+  if (e.STORAGE_DIR) return { dir: path.resolve(root, e.STORAGE_DIR), source: "STORAGE_DIR" };
+  if (e.NODE_ENV !== "production" || !e.BACKUP_DIR || hasFiles(inApp)) return { dir: inApp, source: "app" };
+  const base = path.dirname(path.resolve(root, e.BACKUP_DIR));
+  const app = path.dirname(root);
+  const insideApp = `${base}${path.sep}`.startsWith(`${app}${path.sep}`);
+  const isPublic = base.split(path.sep).some((x) => ["public_html", "public", "www", "htdocs", "dist"].includes(x.toLowerCase()));
+  if (insideApp || isPublic || base === path.parse(base).root) return { dir: inApp, source: "app" };
+  return { dir: path.join(base, "ixitek-storage"), source: "BACKUP_DIR" };
+}
+const storage = storageDir(env, backendRoot);
+
 const config = {
   isProd,
   isTest,
@@ -85,9 +108,9 @@ const config = {
 
   storage: {
     driver: env.STORAGE_DRIVER || "local",
-    localDir: env.STORAGE_DIR
-      ? path.resolve(backendRoot, env.STORAGE_DIR)
-      : path.join(backendRoot, "data", "storage"),
+    localDir: storage.dir,
+    source: storage.source,
+    persistent: storage.source !== "app" || !isProd,
   },
 
   backups: {
@@ -204,7 +227,7 @@ function productionWarnings() {
 
   if (!env.EMAIL_PROVIDER || env.EMAIL_PROVIDER === "none") {
     w.push(
-      "No email provider configured — customers will not receive order, invoice or quote emails."
+      "EMAIL_PROVIDER is not set — emails are sent only when a mailbox is saved in Admin → Finance → Emails."
     );
   }
 
@@ -220,7 +243,7 @@ function productionWarnings() {
     );
   }
 
-  if (!env.STORAGE_DIR) {
+  if (!config.storage.persistent) {
     w.push(
       "STORAGE_DIR is not set — uploads are stored inside the app folder and could be lost on redeploy."
     );
@@ -239,5 +262,6 @@ module.exports = {
   config,
   assertProductionSafe,
   productionWarnings,
+  storageDir,
   backendRoot,
 };
