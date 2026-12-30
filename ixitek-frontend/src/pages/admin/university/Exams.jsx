@@ -10,7 +10,7 @@ export default function Exams() {
   const navigate = useNavigate();
   const tree = useTree();
   const e = useApi(lessonId ? `${A}/exams/${lessonId}` : null);
-  const exam = e.data?.exam?.lessonId === lessonId ? e.data.exam : null;
+  const exam = lessonId && e.data?.exam?.lessonId === lessonId ? e.data.exam : null;
   return (
     <div className="flex flex-col gap-5">
       <PageHeader icon="ListChecks" title="Exam & question bank" subtitle="Each lesson has its own questions. Learners never receive the correct answers before they hand in." />
