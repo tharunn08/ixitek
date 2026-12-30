@@ -47,9 +47,9 @@ The optional image optimiser (`sharp`, an optionalDependency) installs prebuilt 
 | `JWT_SECRET` | ≥ 32 random chars: `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` |
 | `OWNER_NAME`, `OWNER_EMAIL`, `OWNER_PASSWORD` | first owner account (created once on first start) |
 | `CORS_ORIGIN` | `https://ixitek.com,https://www.ixitek.com` |
-| `STORAGE_DIR` | `/home/<user>/ixitek-data/storage` |
+| `STORAGE_DIR` | `/home/<user>/ixitek-data/storage`. When unset and `BACKUP_DIR` is outside the app, files go to `ixitek-storage` next to `BACKUP_DIR`. |
 | `BACKUP_DIR` | `/home/<user>/ixitek-data/backups` |
-| `EMAIL_PROVIDER` + credentials | see §5 (`log` is refused in production) |
+| `EMAIL_PROVIDER` + credentials | optional, see §5 (`log` is refused in production) |
 
 ### Recommended
 
@@ -80,7 +80,9 @@ The server **refuses to start in production** if JWT_SECRET is weak, DB credenti
 
 ## 5. Email
 
-Pick one provider:
+**Without server variables:** sign in as owner, open **Admin → Finance → Emails → Set up a mailbox**, and enter the mailbox address and its password. The site checks both with the mail server before saving. The password is stored encrypted with a key derived from `JWT_SECRET`, so enter it again after changing `JWT_SECRET`. Use *Send a test message* afterwards.
+
+**With server variables:** these win over the mailbox saved in Admin. Pick one provider:
 
 | Provider | Variables |
 |---|---|

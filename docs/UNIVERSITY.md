@@ -8,7 +8,7 @@ Video courses with exams and certificates, built into the Ixitek site. It uses t
 
 ## First start
 
-1. Set `STORAGE_DIR` to a folder outside the app, for example `/home/<user>/ixitek-data/storage`. Videos are stored there. Without it, a redeploy can delete them.
+1. Decide where videos are stored. Set `STORAGE_DIR` to a folder outside the app, or set only `BACKUP_DIR` outside the app: files then go to `ixitek-storage` next to the backup folder. With neither, a redeploy can delete them.
 2. Deploy. Migration `0017_university.sql` runs on start. It only adds tables, permissions and settings, and a verified backup is taken first.
 3. Open **University settings**. The page shows whether video processing, private storage, disk space and email are ready.
 4. Create a course, or import a course file in **Course management → Import course file**.
@@ -18,9 +18,9 @@ Video courses with exams and certificates, built into the Ixitek site. It uses t
 
 | Variable | Needed | Purpose |
 |---|---|---|
-| `STORAGE_DIR` | yes, in production | Private folder for original and processed videos, images and downloads. Must be outside the app and outside any public web folder. |
+| `STORAGE_DIR` | yes, in production, unless `BACKUP_DIR` is outside the app | Private folder for original and processed videos, images and downloads. Must be outside the app and outside any public web folder. Default: `ixitek-storage` next to `BACKUP_DIR`. |
 | `MEDIA_KEY_SECRET` | recommended | Seals the video keys in the database and signs playback links. `JWT_SECRET` is used when it is empty. At least 32 random characters. |
-| `EMAIL_PROVIDER` and its settings | recommended | Sends enrolment, retake and certificate emails. The University works without it, but learners get no emails. |
+| `EMAIL_PROVIDER` and its settings | no | Sends enrolment, retake and certificate emails. A mailbox saved in **Finance → Emails** does the same without variables. The University works without email. |
 | `PUBLIC_SITE_URL` | yes | Address in certificate links and QR codes. |
 | `FFMPEG_PATH` | no | Uses another ffmpeg. One is installed with the app (`ffmpeg-static`), and a system ffmpeg is used if that is missing. |
 | `FFMPEG_THREADS` | no | CPU threads for one video, 1 to 4. The default is half of the CPU cores. |
