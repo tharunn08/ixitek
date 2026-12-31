@@ -1,0 +1,3 @@
+# Created on the server (or locally) by deploy.sh — never commit.
+secrets/
+alertmanager/alertmanager.yml

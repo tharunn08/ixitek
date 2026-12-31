@@ -1,0 +1,60 @@
+#!/bin/bash
+# First-boot setup for a NEW IXITEK app server (Amazon Linux 2023).
+# Rendered by Terraform (templates/bootstrap.sh.tftpl). The adopted production
+# server never runs this — user_data is ignored after creation.
+set -euxo pipefail
+
+dnf -y update
+dnf -y install docker nginx git jq libicu tar
+
+systemctl enable --now docker
+usermod -aG docker ec2-user
+
+install -d -o ec2-user -g ec2-user -m 750 \
+  /home/ec2-user/ixitek-config \
+  /home/ec2-user/ixitek-data \
+  /home/ec2-user/ixitek-data/storage \
+  /home/ec2-user/ixitek-data/backups
+
+# Blue/green upstream: the deploy workflow flips 5001 <-> 5002 in this file.
+cat > /etc/nginx/conf.d/ixitek-upstream.conf <<'NGINX'
+upstream ixitek_app {
+    server 127.0.0.1:5001;
+}
+NGINX
+
+cat > /etc/nginx/conf.d/ixitek.conf <<'NGINX'
+server {
+    listen 80;
+    server_name ${domain_name};
+    client_max_body_size 20m;
+
+    # Prometheus scrapes the containers directly on 127.0.0.1; the public
+    # site never serves metrics (defence in depth on top of the app token).
+    location = /api/metrics {
+        return 404;
+    }
+
+    location / {
+        proxy_pass http://ixitek_app;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+    }
+}
+NGINX
+
+nginx -t
+systemctl enable --now nginx
+
+# Off-site backups: daily copy of backups + uploads to S3.
+cat > /usr/local/sbin/install-backup-sync.sh <<'SCRIPT'
+${backup_sync_script}
+SCRIPT
+chmod 755 /usr/local/sbin/install-backup-sync.sh
+/usr/local/sbin/install-backup-sync.sh "${backup_bucket}"
+
+echo "Bootstrap finished. Next: add HTTPS (certbot), register the GitHub runner, create /home/ec2-user/ixitek-config/.env"

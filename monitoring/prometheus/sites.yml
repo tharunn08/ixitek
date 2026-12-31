@@ -1,0 +1,28 @@
+# Websites to watch. One entry per site; the target is the site's health URL
+# (every site answers GET /api/health with 200 when it and its database are OK).
+# Used by Prometheus/blackbox (every 30 s) and .github/workflows/uptime.yml
+# (every 15 min from GitHub — the outside view if this server itself is down).
+- targets: ["https://aws.ixitek.com/api/health"]
+  labels:
+    site: aws.ixitek.com
+    hosting: aws-ec2
+- targets: ["https://ixitek.com/api/health"]
+  labels:
+    site: ixitek.com
+    hosting: hostinger
+- targets: ["https://natureblends.in/api/health"]
+  labels:
+    site: natureblends.in
+    hosting: hostinger
+- targets: ["https://sakeofhealth.in/api/health"]
+  labels:
+    site: sakeofhealth.in
+    hosting: hostinger
+- targets: ["https://sakeofhealth.com/api/health"]
+  labels:
+    site: sakeofhealth.com
+    hosting: hostinger
+- targets: ["https://pbbakehouse.com/api/health"]
+  labels:
+    site: pbbakehouse.com
+    hosting: unknown

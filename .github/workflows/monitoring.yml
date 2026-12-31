@@ -1,0 +1,118 @@
+# Monitoring CI/CD.
+# - Every change: validate Prometheus config, unit-test alert rules, validate
+#   Alertmanager/blackbox config, dashboards and scripts, and check that every
+#   pinned image exists.
+# - Manual "Run workflow" with deploy=true: install/upgrade the stack on the
+#   production EC2 server through the self-hosted runner.
+#   (Never add pull_request triggers to self-hosted jobs in a public repo.)
+name: Monitoring
+
+on:
+  pull_request:
+    paths: ["monitoring/**", ".github/workflows/monitoring.yml"]
+  push:
+    branches: [main]
+    paths: ["monitoring/**", ".github/workflows/monitoring.yml"]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy the monitoring stack to the production EC2 server"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate monitoring config
+    runs-on: ubuntu-latest
+    env:
+      PROMETHEUS_IMAGE: prom/prometheus:v3.5.0
+      ALERTMANAGER_IMAGE: prom/alertmanager:v0.28.1
+      BLACKBOX_IMAGE: prom/blackbox-exporter:v0.25.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prometheus config
+        run: |
+          mkdir -p /tmp/secrets/prometheus
+          printf 'ci-token' > /tmp/secrets/prometheus/metrics_token
+          docker run --rm \
+            -v "$PWD/monitoring/prometheus:/etc/prometheus:ro" \
+            -v /tmp/secrets/prometheus:/run/secrets/prometheus:ro \
+            --entrypoint promtool "$PROMETHEUS_IMAGE" \
+            check config /etc/prometheus/prometheus.yml
+
+      - name: Alert rules unit tests
+        run: |
+          docker run --rm -v "$PWD/monitoring/prometheus:/etc/prometheus:ro" -w /etc/prometheus \
+            --entrypoint promtool "$PROMETHEUS_IMAGE" \
+            test rules tests/alerts.test.yml
+
+      - name: Alertmanager config (minimal and full variants)
+        env:
+          ALERT_EMAIL_TO: ops@example.com
+          ALERT_EMAIL_FROM: alerts@example.com
+          ALERT_SMTP_HOST: smtp.example.com
+          ALERT_SMTP_PORT: "465"
+          ALERT_SMTP_USERNAME: alerts@example.com
+        run: |
+          bash monitoring/alertmanager/render-config.sh > /tmp/am-minimal.yml
+          ALERT_TELEGRAM_CHAT_ID=-1001234567890 ALERT_DEADMANS_SWITCH_URL=https://hc-ping.com/00000000-0000-0000-0000-000000000000 \
+            bash monitoring/alertmanager/render-config.sh > /tmp/am-full.yml
+          mkdir -p /tmp/secrets/alertmanager
+          printf 'x' > /tmp/secrets/alertmanager/smtp_password
+          printf 'x' > /tmp/secrets/alertmanager/telegram_bot_token
+          for f in am-minimal am-full; do
+            docker run --rm -v "/tmp/$f.yml:/etc/alertmanager/alertmanager.yml:ro" \
+              -v /tmp/secrets/alertmanager:/run/secrets/alertmanager:ro \
+              --entrypoint amtool "$ALERTMANAGER_IMAGE" \
+              check-config /etc/alertmanager/alertmanager.yml
+          done
+
+      - name: Blackbox exporter config
+        run: |
+          docker run --rm -v "$PWD/monitoring/blackbox:/etc/blackbox:ro" "$BLACKBOX_IMAGE" \
+            --config.file=/etc/blackbox/blackbox.yml --config.check
+
+      - name: Grafana dashboards are generated from code and valid
+        run: |
+          python3 monitoring/grafana/tools/build_dashboards.py --check
+          for f in monitoring/grafana/dashboards/*.json; do
+            jq -e '.uid and .title and (.panels | length > 0)' "$f" > /dev/null
+          done
+
+      - name: Compose file is valid and every pinned image exists
+        run: |
+          docker compose -f monitoring/docker-compose.yml config --quiet
+          docker compose -f monitoring/docker-compose.yml pull --quiet
+
+      - name: shellcheck
+        run: shellcheck monitoring/*.sh monitoring/alertmanager/*.sh monitoring/uptime/*.sh
+
+  deploy:
+    name: Deploy to production server
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64]
+    environment:
+      name: production
+    concurrency:
+      group: ixitek-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy monitoring stack
+        env:
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+          ALERT_EMAIL_FROM: ${{ secrets.ALERT_EMAIL_FROM }}
+          ALERT_SMTP_HOST: ${{ secrets.ALERT_SMTP_HOST }}
+          ALERT_SMTP_PORT: ${{ secrets.ALERT_SMTP_PORT }}
+          ALERT_SMTP_USERNAME: ${{ secrets.ALERT_SMTP_USERNAME }}
+          ALERT_SMTP_PASSWORD: ${{ secrets.ALERT_SMTP_PASSWORD }}
+          ALERT_TELEGRAM_BOT_TOKEN: ${{ secrets.ALERT_TELEGRAM_BOT_TOKEN }}
+          ALERT_TELEGRAM_CHAT_ID: ${{ secrets.ALERT_TELEGRAM_CHAT_ID }}
+          ALERT_DEADMANS_SWITCH_URL: ${{ secrets.ALERT_DEADMANS_SWITCH_URL }}
+        run: bash monitoring/deploy.sh

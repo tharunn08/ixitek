@@ -19,6 +19,12 @@ RUN rm -rf /usr/local/lib/node_modules/npm \
     /usr/local/bin/npm \
     /usr/local/bin/npx
 
+# Commit SHA baked in at build time (shown as ixitek_build_info{version=...}).
+ARG APP_VERSION=unknown
+ENV APP_VERSION=${APP_VERSION}
+LABEL org.opencontainers.image.source="https://github.com/tharunn08/ixitek" \
+      org.opencontainers.image.revision="${APP_VERSION}"
+
 ENV NODE_ENV=production
 ENV PORT=5000
 

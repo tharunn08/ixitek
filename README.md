@@ -12,6 +12,9 @@ One Node.js application (Hostinger Node.js Web App):
 | [`docs/TRANSCEIVERS.md`](docs/TRANSCEIVERS.md) | Optical transceiver catalogue: CSV import, confirming values, publishing |
 | [`docs/UNIVERSITY.md`](docs/UNIVERSITY.md) | Ixitek University: videos, exams, versions, certificates, settings, backup |
 | [`docs/IMPLEMENTATION_ASSESSMENT.md`](docs/IMPLEMENTATION_ASSESSMENT.md) | Original audit and plan |
+| [`docs/DEVOPS.md`](docs/DEVOPS.md) | CI/CD, Docker + blue/green on AWS, Terraform, monitoring, backups, security — the DevOps overview |
+| [`infra/README.md`](infra/README.md) | Terraform for the AWS deployment (EC2, RDS, S3, alarms, OIDC) and how to adopt the running servers |
+| [`monitoring/README.md`](monitoring/README.md) | Prometheus, Grafana, Alertmanager, uptime checks of all sites — install and runbook |
 
 ## What the platform does
 

@@ -1,0 +1,127 @@
+# promtool test rules prometheus/tests/alerts.test.yml
+rule_files:
+  - ../rules/alerts.yml
+
+evaluation_interval: 30s
+
+tests:
+  # A site fails for longer than 3 minutes → SiteDown fires; before that it is only pending.
+  - interval: 30s
+    input_series:
+      - series: 'probe_success{job="sites",instance="https://natureblends.in/api/health",site="natureblends.in"}'
+        values: "1 1 0x20"
+      - series: 'probe_success{job="sites",instance="https://ixitek.com/api/health",site="ixitek.com"}'
+        values: "1x22"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: SiteDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: SiteDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: sites
+              instance: https://natureblends.in/api/health
+              site: natureblends.in
+            exp_annotations:
+              summary: "natureblends.in is DOWN"
+              description: "https://natureblends.in/api/health has failed every check for 3 minutes."
+
+  # Blue/green: one color down is normal; both down is an outage.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="ixitek-app",instance="127.0.0.1:5001",color="blue"}'
+        values: "0x20"
+      - series: 'up{job="ixitek-app",instance="127.0.0.1:5002",color="green"}'
+        values: "1 1 1 1 0x16"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: IxitekAppDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: IxitekAppDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "IXITEK app is not answering"
+              description: "Neither blue (5001) nor green (5002) returns metrics. Check `docker ps` and the last deploy."
+
+  - interval: 30s
+    input_series:
+      - series: 'up{job="ixitek-app",instance="127.0.0.1:5001",color="blue"}'
+        values: "0x20"
+      - series: 'up{job="ixitek-app",instance="127.0.0.1:5002",color="green"}'
+        values: "1x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: IxitekAppDown
+        exp_alerts: []
+
+  # 20% of requests fail with 5xx for over 10 minutes.
+  - interval: 30s
+    input_series:
+      - series: 'http_requests_total{job="ixitek-app",method="GET",route="/api/shop",status="500",status_class="5xx"}'
+        values: "0+6x40"
+      - series: 'http_requests_total{job="ixitek-app",method="GET",route="/api/shop",status="200",status_class="2xx"}'
+        values: "0+24x40"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: IxitekHighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "IXITEK server errors are high"
+              description: "20% of requests fail with 5xx."
+
+  # Certificate with 10 days left → warning after 1 hour, not critical.
+  - interval: 1m
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="sites",instance="https://ixitek.com/api/health",site="ixitek.com"}'
+        values: "864000x90"
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: TlsCertificateExpiring
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: sites
+              instance: https://ixitek.com/api/health
+              site: ixitek.com
+            exp_annotations:
+              summary: "HTTPS certificate for ixitek.com expires soon"
+              description: "Expires in 10 days. Check auto-renewal."
+
+  # Disk at 10% free → warning only (critical is below 5%).
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="node",mountpoint="/",instance="127.0.0.1:9100"}'
+        values: "1000x30"
+      - series: 'node_filesystem_size_bytes{job="node",mountpoint="/",instance="127.0.0.1:9100"}'
+        values: "10000x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HostDiskSpaceLow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node
+              mountpoint: /
+              instance: 127.0.0.1:9100
+            exp_annotations:
+              summary: "Server disk is 10% free"
+              description: "Clean old Docker images (docker image prune -a) or grow the disk (root_volume_size in Terraform)."
+
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: Watchdog
+        exp_alerts:
+          - exp_labels:
+              severity: none
+            exp_annotations:
+              summary: "Monitoring pipeline heartbeat"
+              description: "If this stops arriving, Prometheus or Alertmanager is down."

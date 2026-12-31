@@ -144,6 +144,7 @@ jobs:
         run: |
           docker build \
             --pull \
+            --build-arg APP_VERSION=${{ github.sha }} \
             -t ${{ env.IMAGE_NAME }}:${{ github.sha }} \
             .
 

@@ -1,0 +1,12 @@
+modules:
+  # A site is UP when its health URL answers 2xx over valid HTTPS within 15 s.
+  http_2xx:
+    prober: http
+    timeout: 15s
+    http:
+      method: GET
+      preferred_ip_protocol: ip4
+      follow_redirects: true
+      fail_if_not_ssl: true
+      headers:
+        User-Agent: "ixitek-monitoring/1.0 (+https://github.com/tharunn08/ixitek)"
