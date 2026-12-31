@@ -138,7 +138,9 @@ function renditionsFor({ width, height }, maxHeight = 1080) {
 }
 
 async function poster(file, out, atMs) {
-  await run(["-y", "-ss", (atMs / 1000).toFixed(3), "-i", file, "-frames:v", "1", "-vf", "scale='min(1280,iw)':-2", "-q:v", "3", out], { stallMs: 120000 });
+  // Without a limit ffmpeg starts one thread per processor core, and the JPEG
+  // encoder refuses more than 64. Shared hosting servers have that many cores.
+  await run(["-y", "-filter_threads", "1", "-threads", "2", "-ss", (atMs / 1000).toFixed(3), "-i", file, "-frames:v", "1", "-vf", "scale='min(1280,iw)':-2", "-threads", "1", "-q:v", "3", "-update", "1", out], { stallMs: 120000 });
   if (!fs.existsSync(out)) throw new Error("No poster frame was produced.");
 }
 
@@ -155,7 +157,7 @@ async function hlsRendition({ file, dir, rendition: r, key, iv, segmentSeconds, 
     const threads = Math.max(1, Math.min(4, Number(process.env.FFMPEG_THREADS) || Math.ceil(os.cpus().length / 2)));
     await run(
       [
-        "-y", "-i", file,
+        "-y", "-filter_threads", String(threads), "-threads", String(threads), "-i", file,
         "-map", "0:v:0", ...(hasAudio ? ["-map", "0:a:0"] : []), "-sn", "-dn",
         "-vf", `scale=${r.width}:${r.height}`,
         "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main", "-pix_fmt", "yuv420p",

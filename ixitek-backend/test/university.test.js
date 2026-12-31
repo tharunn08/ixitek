@@ -972,3 +972,20 @@ test("a course published module by module: no certificate before the last lesson
   const copy = ok(await content.post(`${A}/courses/${c.id}/duplicate`).send({}), 201);
   assert.deepEqual(ok(await content.get(`${A}/courses/${copy.id}`)).course.modules[1].lessons.map((l) => l.tracks.length), [1, 1, 0]);
 });
+
+test("the preview picture also works on servers with more than 64 processor cores", async () => {
+  // This ffmpeg behaves as on such a server: 96 threads unless a limit is given after the input.
+  const real = ffmpeg.binary().path;
+  const fake = path.join(TMP, "ffmpeg-96-cores.js");
+  fs.writeFileSync(fake, `#!${process.execPath}
+const a = process.argv.slice(2), i = a.indexOf("-i");
+if (i >= 0) a.splice(i + 2, 0, "-threads", "96");
+const r = require("child_process").spawnSync(${JSON.stringify(real)}, a, { stdio: "inherit" });
+process.exit(r.status);
+`, { mode: 0o755 });
+  const script = `const f = require(${JSON.stringify(path.resolve(__dirname, "../src/modules/university/media/ffmpeg.js"))}); f.poster(process.argv[1], process.argv[2], 3000).then(() => process.exit(f.binary().path === process.env.FFMPEG_PATH ? 0 : 3), (e) => (console.error(e.message), process.exit(1)));`;
+  const out = path.join(TMP, "poster.jpg");
+  const r = require("child_process").spawnSync(process.execPath, ["-e", script, S.videoA, out], { env: { ...process.env, FFMPEG_PATH: fake }, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.statSync(out).size > 1000);
+});
