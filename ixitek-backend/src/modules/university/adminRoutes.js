@@ -118,7 +118,8 @@ router.get("/lessons/:id/resources/:rid/file", ah(async (req, res, next) => {
   const r = await one("SELECT file_id FROM uni_lesson_resources WHERE id = :r AND lesson_id = :l", { r: idOf(req.params.rid), l: idOf(req.params.id) });
   const f = r && (await files.find(r.file_id));
   if (!f) throw notFound("Download not found.");
-  files.send(res, next, f, { download: true });
+  // A PDF can open in the browser; everything else is a download.
+  files.send(res, next, f, { download: !(req.query.view && f.mime === "application/pdf") });
 }));
 router.get("/lessons/:id/preview", ah(async (req, res) => res.json({ lesson: await views.previewLesson(req.params.id) })));
 router.post("/lessons/:id/preview/playback", ah(async (req, res) => res.status(201).json(await views.previewPlayback(req.user, req.params.id, req))));

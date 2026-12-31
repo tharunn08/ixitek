@@ -4,7 +4,7 @@
 const crypto = require("crypto");
 const PDFDocument = require("pdfkit");
 const QRCode = require("qrcode");
-const { query, one, tx } = require("../../../core/db.js");
+const { query, one, tx, json } = require("../../../core/db.js");
 const bus = require("../../../core/events.js");
 const { conflict, notFound } = require("../../../core/errors.js");
 const { paging } = require("../../../core/paging.js");
@@ -17,33 +17,51 @@ const code = (n) => Array.from(crypto.randomBytes(n), (b) => ALPHABET[b % 32]).j
 const site = () => (process.env.PUBLIC_SITE_URL || process.env.CORS_ORIGIN || "http://localhost:5173").split(",")[0].replace(/\/$/, "");
 const verifyUrl = (no) => `${site()}/university/verify/${encodeURIComponent(no)}`;
 
-/** Create the certificate of a completed enrolment (once; safe to call again). */
-async function issue(conn, enrollmentId, { by = null, replaces = null } = {}) {
+/**
+ * Create the certificates of a completed enrolment (once; safe to call again).
+ * A course can name several certificates: the learner receives all of them. A
+ * course without names gives one certificate with the course name. `award`
+ * limits it to one of them (used when a certificate is reissued).
+ */
+async function issue(conn, enrollmentId, { by = null, replaces = null, award } = {}) {
   const e = await one(
     `SELECT e.*, s.name, v.snapshot_json FROM uni_enrollments e JOIN uni_students s ON s.id = e.student_id JOIN uni_versions v ON v.id = e.course_version_id WHERE e.id = :id FOR UPDATE`,
     { id: enrollmentId }, conn
   );
   if (!e || e.status !== "completed") throw conflict("A certificate is issued only after the course is completed.");
-  const existing = await one("SELECT id, certificate_no FROM uni_certificates WHERE enrollment_id = :id AND status = 'valid'", { id: e.id }, conn);
-  if (existing) return { id: String(existing.id), certificateNo: existing.certificate_no, created: false };
-  const snap = require("../../../core/db.js").json(e.snapshot_json);
-  const title = snap.title;
-  const award = (snap.certificates || []).find((c) => c.key === e.track)?.title || null;
+  const snap = json(e.snapshot_json);
+  const named = (snap.certificates || []).map((c) => c.title);
+  const awards = award !== undefined ? [award] : named.length ? named : [null];
+  const out = [];
+  for (const title of awards) {
+    const existing = await one("SELECT id, certificate_no FROM uni_certificates WHERE enrollment_id = :id AND status = 'valid' AND award_title <=> :a", { id: e.id, a: title }, conn);
+    out.push(existing ? { id: String(existing.id), certificateNo: existing.certificate_no, created: false } : await insert(conn, e, { course: snap.title, award: title, by, replaces }));
+  }
+  const fresh = out.filter((c) => c.created).map((c) => c.id);
+  if (fresh.length) await bus.emit("university.certificate_issued", { certificateIds: fresh }, conn, { key: fresh[0] });
+  return out;
+}
+async function insert(conn, e, { course, award, by, replaces }) {
   for (let i = 0; ; i++) {
     const no = `IXU-${new Date().getUTCFullYear()}-${code(4)}-${code(4)}`;
     try {
       const r = await query(
         `INSERT INTO uni_certificates (certificate_no, enrollment_id, student_id, course_id, course_version_id, holder_name, course_title, award_title, completed_at, issued_by, replaces_id)
          VALUES (:n, :e, :s, :c, :v, :h, :t, :aw, :d, :u, :r)`,
-        { n: no, e: e.id, s: e.student_id, c: e.course_id, v: e.course_version_id, h: e.name, t: title, aw: award, d: e.completed_at, u: by, r: replaces }, conn
+        { n: no, e: e.id, s: e.student_id, c: e.course_id, v: e.course_version_id, h: e.name, t: course, aw: award, d: e.completed_at, u: by, r: replaces }, conn
       );
-      await events.add(conn, { studentId: e.student_id, enrollmentId: e.id, courseId: e.course_id, type: replaces ? "certificate_reissued" : "certificate_issued", data: { certificateNo: no }, actorId: by });
-      await bus.emit("university.certificate_issued", { certificateId: String(r.insertId) }, conn, { key: String(r.insertId) });
+      await events.add(conn, { studentId: e.student_id, enrollmentId: e.id, courseId: e.course_id, type: replaces ? "certificate_reissued" : "certificate_issued", data: { certificateNo: no, ...(award ? { certificate: award } : {}) }, actorId: by });
       return { id: String(r.insertId), certificateNo: no, created: true };
     } catch (err) {
       if (err.code !== "ER_DUP_ENTRY" || i > 4) throw err;
     }
   }
+}
+/** Valid certificates by enrolment: Map(enrolment id → [{ certificateNo, title }]). */
+async function earned(enrollmentIds, conn = null) {
+  const map = new Map(enrollmentIds.map((id) => [String(id), []]));
+  for (const id of map.keys()) for (const c of await query("SELECT certificate_no, COALESCE(award_title, course_title) AS title FROM uni_certificates WHERE enrollment_id = :e AND status = 'valid' ORDER BY id", { e: id }, conn)) map.get(id).push({ certificateNo: c.certificate_no, title: c.title });
+  return map;
 }
 
 const J = (c) => ({
@@ -108,7 +126,7 @@ async function reissue(id, reason, ctx) {
     if (c.status === "replaced") throw conflict("This certificate was already replaced by a newer one.");
     if (await one("SELECT id FROM uni_certificates WHERE replaces_id = :id", { id: c.id }, conn)) throw conflict("This certificate was already reissued.");
     if (c.status === "valid") await query("UPDATE uni_certificates SET status = 'replaced', status_reason = :r, status_changed_at = CURRENT_TIMESTAMP(3), status_changed_by = :u WHERE id = :id", { r: why, u: ctx.user.id, id: c.id }, conn);
-    const n = await issue(conn, c.enrollment_id, { by: ctx.user.id, replaces: c.id });
+    const [n] = await issue(conn, c.enrollment_id, { by: ctx.user.id, replaces: c.id, award: c.award_title || null });
     await log(ctx, "certificate.reissued", "certificate", n.id, { before: { certificateNo: c.certificate_no, status: c.status }, after: { certificateNo: n.certificateNo }, reason: why }, conn);
     return n;
   });
@@ -187,4 +205,4 @@ async function pdf(cert) {
   });
 }
 
-module.exports = { issue, list, byId, byNo, verify, revoke, reissue, pdf, qrSvg, verifyUrl, J, SELECT };
+module.exports = { issue, earned, list, byId, byNo, verify, revoke, reissue, pdf, qrSvg, verifyUrl, J, SELECT };

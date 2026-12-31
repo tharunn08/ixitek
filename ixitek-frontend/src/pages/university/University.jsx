@@ -130,7 +130,7 @@ function MyCourses({ rows }) {
               {e.status === "pending" ? <p className="text-sm text-amber-800">Waiting for activation by Ixitek</p> : e.status === "suspended" ? <p className="text-sm text-red-700">Access suspended. Contact Ixitek support.</p> : !e.available ? <p className="text-sm text-ink-500">Being updated. Your progress is saved.</p> : <ProgressBar value={e.status === "completed" ? 100 : e.progress} className="mt-2 max-w-sm" />}
             </div>
             {e.status === "completed" && <span className="text-sm text-ink-500">Completed {day(e.completedAt)}</span>}
-            {e.certificateNo && <Link to={`/university/verify/${e.certificateNo}`} className={btnSecondary}><Icon name="Award" className="h-4 w-4" /> Certificate</Link>}
+            {e.earned.map((x) => <Link key={x.certificateNo} to={`/university/verify/${x.certificateNo}`} className={btnSecondary}><Icon name="Award" className="h-4 w-4" /> {e.earned.length > 1 ? x.title : "Certificate"}</Link>)}
             {["active", "completed"].includes(e.status) && e.available && <Link to={`/university/learn/${e.slug}`} className={e.status === "active" ? btnPrimary : btnSecondary}>{e.status === "active" ? "Continue" : "Review"}</Link>}
           </li>
         ))}

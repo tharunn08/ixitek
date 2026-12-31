@@ -170,9 +170,9 @@ async function result(user, attemptId) {
   if (a.status === "in_progress") return { inProgress: true, ...(await sitting(a)) };
   const out = { attempt: attemptJson(a), review: null };
   if (a.passed) out.review = reviewJson((await versions.get(a.exam_version_id)).snapshot, json(a.paper_json), json(a.answers_json, {}));
-  const e = await one("SELECT e.status, c.certificate_no FROM uni_enrollments e LEFT JOIN uni_certificates c ON c.enrollment_id = e.id AND c.status = 'valid' WHERE e.id = :id", { id: a.enrollment_id });
+  const e = await one("SELECT status FROM uni_enrollments WHERE id = :id", { id: a.enrollment_id });
   out.courseCompleted = e.status === "completed";
-  out.certificateNo = e.certificate_no || null;
+  out.earned = (await require("./certificates.js").earned([a.enrollment_id])).get(String(a.enrollment_id));
   return out;
 }
 /** Hand in timed exams the learner never came back to. */

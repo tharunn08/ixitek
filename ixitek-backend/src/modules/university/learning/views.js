@@ -7,6 +7,7 @@ const publishing = require("../content/publishing.js");
 const options = require("../options.js");
 const { row, str } = require("../content/common.js");
 const progress = require("./progress.js");
+const certificates = require("./certificates.js");
 const exams = require("./exams.js");
 
 const image = (id, base = "/api/university/images/") => (id ? `${base}${id}` : null);
@@ -37,14 +38,15 @@ async function me(user) {
   const s = await one("SELECT * FROM uni_students WHERE user_id = :u", { u: user.id });
   if (!s) return { registered: false, name: user.name, email: user.email, mobile: user.phone || "" };
   const rows = await query(
-    `SELECT e.id, e.course_id, e.status, e.progress_percent, e.last_accessed_at, e.completed_at, e.last_lesson_id, e.course_version_id, c.slug, c.status AS course_status, x.certificate_no
-       FROM uni_enrollments e JOIN uni_courses c ON c.id = e.course_id LEFT JOIN uni_certificates x ON x.enrollment_id = e.id AND x.status = 'valid' WHERE e.student_id = :s ORDER BY COALESCE(e.last_accessed_at, e.enrolled_at) DESC`,
+    `SELECT e.id, e.course_id, e.status, e.progress_percent, e.last_accessed_at, e.completed_at, e.last_lesson_id, e.course_version_id, c.slug, c.status AS course_status
+       FROM uni_enrollments e JOIN uni_courses c ON c.id = e.course_id WHERE e.student_id = :s ORDER BY COALESCE(e.last_accessed_at, e.enrolled_at) DESC`,
     { s: s.id }
   );
   const enrollments = [];
+  const certs = await certificates.earned(rows.filter((e) => e.status === "completed").map((e) => e.id));
   for (const e of rows) {
     const snap = (await versions.get(e.course_version_id)).snapshot;
-    enrollments.push({ id: String(e.id), courseId: String(e.course_id), slug: e.slug, title: snap.title, status: e.status, available: ["published", "archived"].includes(e.course_status), progress: e.progress_percent, lastAccessedAt: e.last_accessed_at, completedAt: e.completed_at, certificateNo: e.certificate_no });
+    enrollments.push({ id: String(e.id), courseId: String(e.course_id), slug: e.slug, title: snap.title, status: e.status, available: ["published", "archived"].includes(e.course_status), progress: e.progress_percent, lastAccessedAt: e.last_accessed_at, completedAt: e.completed_at, earned: certs.get(String(e.id)) || [] });
   }
   return { registered: true, name: s.name, email: s.email, mobile: s.mobile, status: s.status, enrollments };
 }
@@ -87,12 +89,12 @@ async function learnerCourse(user, slug) {
     await tx((conn) => progress.recalculate(conn, e.id));
     e = await one("SELECT * FROM uni_enrollments WHERE id = :id", { id: e.id });
   }
-  const eff = await progress.effective(e.course_version_id, null, e.track);
+  const eff = await progress.effective(e.course_version_id);
   const seq = progress.sequence(eff, await query("SELECT * FROM uni_lesson_progress WHERE enrollment_id = :e", { e: e.id }));
-  const cert = await one("SELECT certificate_no FROM uni_certificates WHERE enrollment_id = :e AND status = 'valid'", { e: e.id });
+  const certs = await certificates.earned([e.id]);
   const next = seq.find((x) => x.unlocked && !x.completed);
   return {
-    slug: c.slug, title: eff.course.title, summary: eff.course.summary, thumb: image(eff.course.thumbFileId), status: e.status, progress: e.status === "completed" ? 100 : e.progress_percent, completedAt: e.completed_at, certificateNo: cert ? cert.certificate_no : null, version: eff.version, moreComing: Boolean(eff.course.moreComing), certificates: eff.course.certificates || [], track: progress.trackOf(eff.course, e.track)?.key || null,
+    slug: c.slug, title: eff.course.title, summary: eff.course.summary, thumb: image(eff.course.thumbFileId), status: e.status, progress: e.status === "completed" ? 100 : e.progress_percent, completedAt: e.completed_at, earned: certs.get(String(e.id)), version: eff.version, moreComing: Boolean(eff.course.moreComing), certificates: eff.course.certificates || [],
     modules: eff.modules.map((m) => ({ id: m.id, title: m.title, description: m.description, objectives: m.objectives, lessons: m.lessons.map((l) => lessonItem(seq.find((x) => x.lesson.id === l.id))) })),
     lessonsTotal: seq.length, lessonsCompleted: seq.filter((x) => x.completed).length, nextLessonId: next ? next.lesson.id : null, lastLessonId: e.last_lesson_id ? String(e.last_lesson_id) : null,
   };
@@ -170,7 +172,7 @@ async function previewCourse(courseId) {
   return {
     page: { id: String(courseId), ...courseCard(w.course, w.lessons, w.modules, base), description: w.course.description, objectives: w.course.objectives, outline: outline(w.modules), prerequisites: pre, enrollmentOpen: true, me: null, enrollment: null },
     learn: {
-      slug: w.course.slug, title: w.course.title, summary: w.course.summary, thumb: image(w.course.thumbFileId, base), status: "preview", moreComing: Boolean(w.course.moreComing), certificates: w.course.certificates || [], track: null, progress: 0, certificateNo: null, lessonsTotal: w.lessons.length, lessonsCompleted: 0, nextLessonId: w.lessons[0] ? w.lessons[0].id : null, lastLessonId: null,
+      slug: w.course.slug, title: w.course.title, summary: w.course.summary, thumb: image(w.course.thumbFileId, base), status: "preview", moreComing: Boolean(w.course.moreComing), certificates: w.course.certificates || [], progress: 0, earned: [], lessonsTotal: w.lessons.length, lessonsCompleted: 0, nextLessonId: w.lessons[0] ? w.lessons[0].id : null, lastLessonId: null,
       modules: w.modules.map((m) => ({ id: m.id, title: m.title, description: m.description, objectives: m.objectives, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, durationMs: l.video ? l.video.durationMs : null, hasExam: l.completionRule === "video_and_exam", unlocked: true, completed: false, watchedPercent: 0, videoCompleted: false, bestScore: null, draft: !states.get(l.id) })) })),
     },
   };
@@ -213,7 +215,7 @@ async function previewExam(lessonId, body) {
   if (!paper.length) throw conflict("The questions changed. Start the preview exam again.");
   const answers = exams.cleanAnswers(paper, body.answers);
   const g = exams.grade(snap, paper, answers);
-  return { attempt: { id: "preview", attemptNo: 1, status: "submitted", score: g.score, correct: g.correct, total: g.total, passPercent: snap.passPercent, passed: g.passed }, review: exams.reviewJson(snap, paper, answers), courseCompleted: false, certificateNo: null };
+  return { attempt: { id: "preview", attemptNo: 1, status: "submitted", score: g.score, correct: g.correct, total: g.total, passPercent: snap.passPercent, passed: g.passed }, review: exams.reviewJson(snap, paper, answers), courseCompleted: false, earned: [] };
 }
 
 module.exports = { catalogue, me, coursePage, learnerCourse, lessonView, posterKey, resourceFile, isPublicImage, previewCourse, previewLesson, previewPlayback, previewExam, previewFile };

@@ -226,7 +226,7 @@ function Result({ r, lesson, preview, onNext, onRetry, onClose }) {
         {a.correct} of {a.total} answers were right. The pass mark is {a.passPercent}%.{a.status === "expired" ? " The time ran out, so only the answers saved in time were marked." : ""}
       </p>
       <div className="mt-4 flex flex-wrap gap-3">
-        {a.passed && r.certificateNo && <a href={`/university/verify/${r.certificateNo}`} className={btnPrimary}><Icon name="Award" className="h-4 w-4" /> View your certificate</a>}
+        {a.passed && (r.earned || []).map((x) => <a key={x.certificateNo} href={`/university/verify/${x.certificateNo}`} className={btnPrimary}><Icon name="Award" className="h-4 w-4" /> {r.earned.length > 1 ? x.title : "View your certificate"}</a>)}
         {a.passed && !r.courseCompleted && lesson.next && <button type="button" className={btnPrimary} onClick={onNext}>Next lesson <Icon name="ArrowRight" className="h-4 w-4" /></button>}
         {onRetry && <button type="button" className={btnSecondary} onClick={onRetry}>Try the preview again</button>}
         {!a.passed && !preview && <button type="button" className={btnPrimary} onClick={onClose}>Request a retake</button>}

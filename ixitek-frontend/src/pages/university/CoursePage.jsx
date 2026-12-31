@@ -89,8 +89,8 @@ export function CourseInfo({ course: c, children }) {
           {c.description && <section aria-label="About this course" className="max-w-prose"><h2 className="mb-3 font-display text-xl font-bold text-ink-900">About this course</h2><RichText text={c.description} /></section>}
           {c.certificates.length > 0 && (
             <section aria-label="Certificates">
-              <h2 className="font-display text-xl font-bold text-ink-900">{c.certificates.length === 1 ? "Your certificate" : "Choose your certificate"}</h2>
-              <p className="mt-1 text-sm text-ink-600">{c.certificates.length === 1 ? "You receive it after you complete the whole course." : "Choose one when you start. You receive it after you complete the whole course."}</p>
+              <h2 className="font-display text-xl font-bold text-ink-900">{c.certificates.length === 1 ? "Your certificate" : "Your certificates"}</h2>
+              <p className="mt-1 text-sm text-ink-600">You receive {c.certificates.length === 1 ? "it" : c.certificates.length === 2 ? "both" : "all of them"} after you complete the whole course.</p>
               <ul className="mt-3 grid gap-3 sm:grid-cols-2">{c.certificates.map((x) => <li key={x.key} className="flex items-center gap-3 rounded-xl border border-ink-100 px-4 py-3.5 font-semibold text-ink-900"><Icon name="Award" className="h-5 w-5 shrink-0 text-brand-600" /> {x.title}</li>)}</ul>
             </section>
           )}
@@ -127,7 +127,7 @@ export function CourseInfo({ course: c, children }) {
             <p className="font-display text-2xl font-bold text-ink-900">{price(c)}</p>
             {children}
             <dl className="divide-y divide-ink-100 border-t border-ink-100 text-sm">
-              {[["Level", DIFFICULTY[c.difficulty]], ["Duration", minutes(c.estimatedMinutes)], ["Lessons", c.moreComing ? `${c.lessons}, more coming` : c.lessons], ["Certificate", "Yes, on completion"]].filter(([, v]) => v).map(([k, v]) => <div key={k} className="flex justify-between gap-3 py-2.5"><dt className="text-ink-500">{k}</dt><dd className="font-semibold text-ink-900">{v}</dd></div>)}
+              {[["Level", DIFFICULTY[c.difficulty]], ["Duration", minutes(c.estimatedMinutes)], ["Lessons", c.moreComing ? `${c.lessons}, more coming` : c.lessons], c.certificates.length > 1 ? ["Certificates", `${c.certificates.length}, on completion`] : ["Certificate", "Yes, on completion"]].filter(([, v]) => v).map(([k, v]) => <div key={k} className="flex justify-between gap-3 py-2.5"><dt className="text-ink-500">{k}</dt><dd className="font-semibold text-ink-900">{v}</dd></div>)}
             </dl>
             {c.prerequisites.length > 0 && (
               <div className="text-sm">

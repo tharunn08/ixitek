@@ -116,25 +116,6 @@ async function enroll(user, slug) {
   });
 }
 
-/** The learner chooses the certificate to work towards. It can change until the course is finished. */
-async function chooseTrack(user, slug, key) {
-  return tx(async (conn) => {
-    const student = await progress.studentOf(user, conn);
-    const c = await one("SELECT * FROM uni_courses WHERE slug = :s", { s: str(slug, 160) }, conn);
-    const e = c && (await one("SELECT * FROM uni_enrollments WHERE student_id = :s AND course_id = :c FOR UPDATE", { s: student.id, c: c.id }, conn));
-    if (!c) throw notFound("Course not found.");
-    progress.assertEnrollment(e, c);
-    const snap = (await versions.get(e.course_version_id, conn)).snapshot;
-    const cert = progress.trackOf(snap, String(key || ""));
-    if (!cert) throw new AppError(400, "BAD_REQUEST", "Choose one of the certificates of this course.");
-    if (e.track === cert.key) return;
-    if (e.status === "completed") throw conflict("You finished this course and have your certificate. Contact Ixitek to work towards another one.");
-    await query("UPDATE uni_enrollments SET track = :t WHERE id = :id", { t: cert.key, id: e.id }, conn);
-    await events.add(conn, { studentId: student.id, enrollmentId: e.id, courseId: c.id, type: "certificate_chosen", data: { certificate: cert.title, before: progress.trackOf(snap, e.track)?.title || null } });
-    await progress.recalculate(conn, e.id);
-  });
-}
-
 // ── Staff: students ──
 const studentJson = (s) => ({ id: String(s.id), userId: String(s.user_id), name: s.name, mobile: s.mobile, email: s.email, status: s.status, suspendedReason: s.suspended_reason, registeredAt: s.registered_at, lastActiveAt: s.last_active_at });
 function studentWhere(q) {
@@ -173,7 +154,7 @@ async function detail(id) {
   const rows = await query("SELECT e.*, c.title, c.slug, v.version_no FROM uni_enrollments e JOIN uni_courses c ON c.id = e.course_id JOIN uni_versions v ON v.id = e.course_version_id WHERE e.student_id = :s ORDER BY e.id DESC", { s: s.id });
   const enrollments = [];
   for (const e of rows) enrollments.push({ ...enrollmentJson(e), courseVersion: e.version_no, ...(await lessonsOf(e)) });
-  const certs = await query("SELECT id, certificate_no, course_title, status, issued_at FROM uni_certificates WHERE student_id = :s ORDER BY id DESC", { s: s.id });
+  const certs = await query("SELECT id, certificate_no, COALESCE(award_title, course_title) AS course_title, status, issued_at FROM uni_certificates WHERE student_id = :s ORDER BY id DESC", { s: s.id });
   const flags = await query("SELECT f.kind, f.details_json, f.ip, f.created_at, l.title AS lesson FROM uni_playback_flags f LEFT JOIN uni_lessons l ON l.id = f.lesson_id WHERE f.user_id = :u ORDER BY f.id DESC LIMIT 50", { u: s.user_id });
   return {
     ...studentJson(s), enrollments, learningMs: enrollments.reduce((n, e) => n + e.learningMs, 0),
@@ -185,7 +166,7 @@ const enrollmentJson = (e) => ({ id: String(e.id), courseId: String(e.course_id)
 
 /** Modules and lessons of one enrolment with completion, scores, attempts and retakes. */
 async function lessonsOf(e) {
-  const eff = await progress.effective(e.course_version_id, null, e.track);
+  const eff = await progress.effective(e.course_version_id);
   const rows = await query("SELECT * FROM uni_lesson_progress WHERE enrollment_id = :e", { e: e.id });
   const seq = progress.sequence(eff, rows);
   const attempts = await query("SELECT * FROM uni_exam_attempts WHERE enrollment_id = :e ORDER BY lesson_id, attempt_no", { e: e.id });
@@ -319,4 +300,4 @@ async function resetLesson(enrollmentId, lessonId, reason, ctx) {
   });
 }
 
-module.exports = { register, enroll, chooseTrack, missingPrerequisites, list, detail, timeline, update, setStatus, listEnrollments, adminEnroll, setEnrollmentStatus, resetLesson, lessonsOf, studentWhere, enrollmentWhere, studentJson, normalizeMobile, emailKey, ENR_FROM };
+module.exports = { register, enroll, missingPrerequisites, list, detail, timeline, update, setStatus, listEnrollments, adminEnroll, setEnrollmentStatus, resetLesson, lessonsOf, studentWhere, enrollmentWhere, studentJson, normalizeMobile, emailKey, ENR_FROM };

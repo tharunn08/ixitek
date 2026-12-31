@@ -82,13 +82,17 @@ Upload, processing and publishing are three separate states. A video that is rea
 - Unpublishing hides a lesson from everyone at once.
 - Progress, exam attempts, certificates and audit entries are never deleted by editing, replacing, archiving or duplicating.
 
+## Presentations
+
+Add a PowerPoint or PDF under **Downloads for learners** in the lesson. Every .pptx, and a PDF with "presentation" or "slides" in its title or file name, appears as **Lesson presentation** right under the video. A PDF can also be opened in the browser. Other files are listed below the exam.
+
 ## Publishing module by module
 
-Switch on **More lessons are coming** in the course details while lessons are still being added. Learners can take every published lesson, but nobody finishes the course and no certificate is issued. Learners always follow the newest version during this time, also when "keep" is chosen while publishing. When the last lesson is live, clear the setting and publish the course: learners who already did everything get their certificate then.
+Switch on **More lessons are coming** in the course details while lessons are still being added. Learners can take every published lesson, but nobody finishes the course and no certificate is issued. Learners always follow the newest version during this time, also when "keep" is chosen while publishing. When the last lesson is live, clear the setting and publish the course: learners who already did everything get their certificates then.
 
 ## Certificates
 
-**By role:** name one or more certificates in the course details, for example "Ixitek Sales Engineer" and "Ixitek Technical Support Engineer". The learner chooses one on the course page and can change it until the course is finished. In a lesson, "Who takes this lesson" limits it to one certificate; without a choice, everyone takes it. Each learner gets one certificate per course. A course without named certificates gives one certificate with the course name.
+**Several certificates:** name one or more certificates in the course details, for example "Ixitek Sales Engineer" and "Ixitek Technical Support Engineer". Everyone who completes the course receives all of them, in one email. A course without names gives one certificate with the course name.
 
 A certificate is issued when the last lesson is complete. It has a unique number, a PDF and a QR code that leads to `/university/verify/<number>`. The public page shows the name, course, date and whether the certificate is valid. Revoking and reissuing need a reason and are logged.
 

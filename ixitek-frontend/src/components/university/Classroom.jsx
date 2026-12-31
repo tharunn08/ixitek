@@ -87,6 +87,9 @@ export default function Classroom({ course, lessonId, api, linkTo, onCourseChang
     [refresh]
   );
 
+  // The presentation belongs next to the video; other files go below the exam.
+  const slides = (lesson?.resources || []).filter((r) => /\.pptx$/i.test(r.name) || (/\.pdf$/i.test(r.name) && /presentation|slides/i.test(`${r.title} ${r.name}`)));
+
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0">
@@ -111,8 +114,9 @@ export default function Classroom({ course, lessonId, api, linkTo, onCourseChang
             ) : (
               <div className="flex aspect-video items-center justify-center rounded-xl bg-ink-100 text-sm text-ink-500">This lesson has no processed video yet.</div>
             )}
+            <LessonFiles title="Lesson presentation" items={slides} lesson={lesson} api={api} />
             <ExamPanel key={`exam-${lesson.id}`} lesson={lesson} api={api} onChanged={refresh} onNext={lesson.next ? () => onGo(lesson.next.id) : null} />
-            {lesson.resources.length > 0 && <Downloads lesson={lesson} api={api} />}
+            <LessonFiles title="Downloads" items={lesson.resources.filter((r) => !slides.includes(r))} lesson={lesson} api={api} />
             {lesson.description && (
               <section aria-label="Lesson notes" className="max-w-prose">
                 <h2 className="mb-2 font-display text-lg font-bold text-ink-900">Lesson notes</h2>
@@ -154,7 +158,7 @@ function WatchState({ lesson }) {
   );
 }
 
-function Downloads({ lesson, api }) {
+function LessonFiles({ title, items, lesson, api }) {
   const [error, setError] = useState("");
   const get = async (r) => {
     setError("");
@@ -164,15 +168,19 @@ function Downloads({ lesson, api }) {
       setError(err.message);
     }
   };
+  if (!items.length) return null;
   return (
-    <section aria-label="Downloads">
-      <h2 className="mb-2 font-display text-lg font-bold text-ink-900">Downloads</h2>
+    <section aria-label={title}>
+      <h2 className="mb-2 font-display text-lg font-bold text-ink-900">{title}</h2>
       <ErrorNote className="mb-2">{error}</ErrorNote>
       <ul className="divide-y divide-ink-100 rounded-xl border border-ink-100">
-        {lesson.resources.map((r) => (
-          <li key={r.id} className="flex items-center justify-between gap-3 px-4 py-3">
+        {items.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <span className="min-w-0"><span className="block truncate text-sm font-semibold text-ink-800">{r.title}</span><span className="block truncate text-xs text-ink-500">{r.name} · {fileSize(r.bytes)}</span></span>
-            <button type="button" className={btnSecondary} onClick={() => get(r)}><Icon name="Download" className="h-4 w-4" /> Download</button>
+            <span className="flex shrink-0 flex-wrap justify-end gap-2">
+              {/\.pdf$/i.test(r.name) && <a href={`${API_BASE}${api.resourcePath(lesson.id, r.id)}?view=1`} target="_blank" rel="noreferrer" className={btnPrimary}><Icon name="Eye" className="h-4 w-4" /> Open</a>}
+              <button type="button" className={btnSecondary} onClick={() => get(r)}><Icon name="Download" className="h-4 w-4" /> Download</button>
+            </span>
           </li>
         ))}
       </ul>

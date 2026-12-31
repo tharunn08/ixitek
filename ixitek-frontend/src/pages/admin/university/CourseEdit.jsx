@@ -113,7 +113,7 @@ function Details({ course, reload }) {
               ))}
               {f.certificates.length < 6 && <div><Btn size="sm" icon="Plus" onClick={() => setF({ ...f, certificates: [...f.certificates, { key: "", title: "" }] })}>Add certificate</Btn></div>}
             </div>
-            {fields.certificates ? <p role="alert" className="text-xs font-semibold text-red-700">{fields.certificates}</p> : <p className="text-xs text-ink-500">Name the certificates of this course, for example by role. The learner chooses one and takes the lessons for it. With no name here, everyone gets one certificate with the course name.</p>}
+            {fields.certificates ? <p role="alert" className="text-xs font-semibold text-red-700">{fields.certificates}</p> : <p className="text-xs text-ink-500">Everyone who completes the course gets all certificates named here. With no name, they get one certificate with the course name.</p>}
           </div>
           <div className="rounded-lg border border-ink-200 p-3">
             <label className="flex items-start gap-2.5 text-sm font-semibold text-ink-900"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-600" checked={f.moreComing} onChange={(e) => setF({ ...f, moreComing: e.target.checked })} /> More lessons are coming</label>

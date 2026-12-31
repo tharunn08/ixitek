@@ -119,8 +119,15 @@ const T = {
     const t = approved ? `Hello ${name}, you can sit the exam of “${lesson}” (${course}) again. The approval is for one attempt.` : `Hello ${name}, your request to sit the exam of “${lesson}” (${course}) again was not approved.`;
     return { subject: `${title}: ${lesson}`, html: layout(title, p(t) + (remarks ? p(`Remarks: ${remarks}`) : ""), { cta: { label: "Open the lesson", url } }), text: `${t}\n${remarks ? `Remarks: ${remarks}\n` : ""}${url}` };
   },
-  university_certificate({ name, course, award, certificateNo, verifyUrl }) {
-    return { subject: `Your certificate: ${award || course}`, html: layout(`Congratulations, ${name}`, p(award ? `You completed “${course}” and earned the title “${award}”. Your certificate is attached.` : `You completed “${course}”. Your certificate is attached.`) + kv([["Certificate number", certificateNo]]) + p("Anyone can check it with the number or the QR code."), { cta: { label: "View certificate", url: verifyUrl } }), text: `Congratulations, ${name}. You completed “${course}”${award ? ` and earned the title “${award}”` : ""}.\nCertificate number: ${certificateNo}\n${verifyUrl}` };
+  university_certificate({ name, course, certificates }) {
+    const many = certificates.length > 1;
+    const titles = certificates.map((c) => c.title).filter(Boolean).map((t) => `“${t}”`).join(" and ");
+    const done = `You completed “${course}”${titles ? ` and earned ${titles}` : ""}. Your ${many ? "certificates are" : "certificate is"} attached.`;
+    return {
+      subject: many ? `Your ${certificates.length} certificates: ${course}` : `Your certificate: ${certificates[0].title || course}`,
+      html: layout(`Congratulations, ${name}`, p(done) + kv(certificates.map((c) => [c.title || "Certificate number", c.certificateNo])) + p("Anyone can check a certificate with its number or QR code."), { cta: { label: many ? "View the first certificate" : "View certificate", url: certificates[0].verifyUrl } }),
+      text: `Congratulations, ${name}. ${done}\n${certificates.map((c) => `${c.title || "Certificate number"}: ${c.certificateNo}\n${c.verifyUrl}`).join("\n")}`,
+    };
   },
   generic({ subject, title, message, cta }) {
     return { subject, html: layout(title || subject, p(message), { cta }), text: `${message}${cta ? `\n${cta.url}` : ""}` };

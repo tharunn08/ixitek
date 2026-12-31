@@ -38,7 +38,6 @@ async function lessonSnapshot(l, { videoV, examV }, conn) {
   return {
     title: l.title, description: l.description || "", completionRule: l.completion_rule, watchPercent: l.watch_percent, videoId: s(l.video_id), videoV: s(videoV), examV: s(examV),
     resources: res.map((r) => ({ id: s(r.id), fileId: s(r.file_id), title: r.title, name: r.original_name, mime: r.mime, bytes: Number(r.bytes) })),
-    ...(json(l.tracks_json, null) ? { tracks: json(l.tracks_json) } : {}),
   };
 }
 async function courseFields(c, conn) {
@@ -412,7 +411,7 @@ async function restoreExamIn(conn, lessonId, snap, ctx) {
   }
 }
 async function restoreLessonIn(conn, lessonId, snap, ctx) {
-  await query("UPDATE uni_lessons SET title = :t, description = :d, completion_rule = :c, watch_percent = :w, tracks_json = :tr, video_id = :v, updated_by = :u WHERE id = :id", { tr: snap.tracks && snap.tracks.length ? JSON.stringify(snap.tracks) : null, t: snap.title, d: snap.description || null, c: snap.completionRule, w: snap.watchPercent, v: snap.videoId, u: ctx.user ? ctx.user.id : null, id: lessonId }, conn);
+  await query("UPDATE uni_lessons SET title = :t, description = :d, completion_rule = :c, watch_percent = :w, video_id = :v, updated_by = :u WHERE id = :id", { t: snap.title, d: snap.description || null, c: snap.completionRule, w: snap.watchPercent, v: snap.videoId, u: ctx.user ? ctx.user.id : null, id: lessonId }, conn);
   await query("UPDATE uni_lesson_resources SET removed_at = COALESCE(removed_at, CURRENT_TIMESTAMP(3)) WHERE lesson_id = :id", { id: lessonId }, conn);
   let i = 0;
   for (const r of snap.resources || []) await query("UPDATE uni_lesson_resources SET removed_at = NULL, title = :t, sort_order = :n WHERE id = :id AND lesson_id = :l", { t: r.title, n: ++i, id: r.id, l: lessonId }, conn);

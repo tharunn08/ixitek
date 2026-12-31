@@ -55,7 +55,6 @@ router.post("/register", registerLimit, optionalAuth, ah(async (req, res) => {
 router.use(requireAuth);
 router.use((req, res, next) => (res.set("Cache-Control", "private, no-store"), next()));
 router.get("/me", ah(async (req, res) => res.json({ me: await views.me(req.user) })));
-router.post("/courses/:slug/certificate", ah(async (req, res) => (await students.chooseTrack(req.user, req.params.slug, req.body?.certificate), res.json({ course: await views.learnerCourse(req.user, req.params.slug) }))));
 router.post("/courses/:slug/enroll", ah(async (req, res) => res.status(201).json(await students.enroll(req.user, req.params.slug))));
 
 router.get("/learn/:slug", ah(async (req, res) => res.json({ course: await views.learnerCourse(req.user, req.params.slug) })));
@@ -68,7 +67,8 @@ router.get("/lessons/:id/poster", ah(async (req, res, next) => {
 router.get("/lessons/:id/resources/:rid", ah(async (req, res, next) => {
   const f = await files.find(await views.resourceFile(req.user, req.params.id, req.params.rid));
   if (!f) throw notFound("Download not found.");
-  files.send(res, next, f, { download: true });
+  // A PDF can open in the browser; everything else is a download.
+  files.send(res, next, f, { download: !(req.query.view && f.mime === "application/pdf") });
 }));
 
 router.post("/lessons/:id/playback", ah(async (req, res) => res.status(201).json(await progress.startPlayback(req.user, req.params.id, req))));

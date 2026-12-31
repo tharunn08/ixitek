@@ -649,7 +649,7 @@ test("finishing every lesson completes the course and issues one certificate", a
   assert.equal(p.last.videoCompleted, true);
   const c = ok(await a.get(`${U}/learn/fiber-optics-test`)).course;
   assert.deepEqual([c.status, c.progress], ["completed", 100]);
-  S.cert = c.certificateNo;
+  S.cert = c.earned[0].certificateNo;
   assert.match(S.cert, /^IXU-\d{4}-[2-9A-Z]{4}-[2-9A-Z]{4}$/);
   const v = ok(await request(server).get(`${U}/certificates/${S.cert}`)).certificate;
   assert.deepEqual([v.holder, v.course, v.status], ["Asha Rao", "Fiber Optics Test", "valid"]);
@@ -890,87 +890,81 @@ test("video keys stay readable when MEDIA_KEY_SECRET is added later", () => {
   }
 });
 
-test("a course published module by module: no certificate before the last lesson, then one by role", async () => {
-  // As in the course plan: shared lessons first, then lessons for one role only.
+test("a course published module by module: no certificate before the last lesson, then every certificate", async () => {
   const certificates = [{ title: "Ixitek Sales Engineer" }, { title: "Ixitek Technical Support Engineer" }];
-  refused(await content.post(`${A}/courses/import`).send({ format: "ixitek-university-course/1", course: { title: "Roles", certificates: [certificates[0], certificates[0]] }, modules: [] }), 400, /twice/);
-  const lesson = (title, tracks) => ({ title, completionRule: "video_only", tracks });
-  const imported = ok(await content.post(`${A}/courses/import`).send({
-    format: "ixitek-university-course/1", course: { title: "Roles", moreComing: true, certificates },
-    modules: [{ title: "Shared", lessons: [lesson("One"), lesson("Two")] }, { title: "By role", lessons: [lesson("Sell", ["ixitek-sales-engineer"]), lesson("Test", ["ixitek-technical-support-engineer"]), lesson("Handover")] }],
-  }), 201);
-  const get = async () => ok(await content.get(`${A}/courses/${imported.id}`)).course;
+  const titles = certificates.map((c) => c.title);
+  refused(await content.post(`${A}/courses/import`).send({ format: "ixitek-university-course/1", course: { title: "Two", certificates: [certificates[0], certificates[0]] }, modules: [] }), 400, /twice/);
+  const lesson = (title) => ({ title, completionRule: "video_only" });
+  const { id } = ok(await content.post(`${A}/courses/import`).send({ format: "ixitek-university-course/1", course: { title: "Two", moreComing: true, certificates }, modules: [{ title: "First", lessons: [lesson("One"), lesson("Two")] }, { title: "Second", lessons: [lesson("Three")] }] }), 201);
+  const get = async () => ok(await content.get(`${A}/courses/${id}`)).course;
   let c = await get();
   assert.deepEqual([c.moreComing, c.certificates.map((x) => x.key)], [true, ["ixitek-sales-engineer", "ixitek-technical-support-engineer"]]);
   const L = Object.fromEntries(c.modules.flatMap((m) => m.lessons).map((l) => [l.title, l]));
-  assert.deepEqual([L.One.tracks, L.Sell.tracks, L.Sell.certificates.length], [[], ["ixitek-sales-engineer"], 2]);
-  const v = await uploadAndProcess(content, S.videoB, { title: "Roles video", fingerprint: "roles" });
+  const v = await uploadAndProcess(content, S.videoB, { title: "Two video", fingerprint: "two" });
   for (const l of Object.values(L)) ok(await content.post(`${A}/videos/${v.videoId}/assign`).send({ lessonId: l.id, mode: "also" }));
 
   // Only lesson one goes live.
   ok(await content.post(`${A}/lessons/${L.One.id}/publish`).send({}));
   ok(await content.post(`${A}/modules/${c.modules[0].id}/publish`).send({}));
-  ok(await content.post(`${A}/courses/${c.id}/publish`).send({}));
-  const page = ok(await request(server).get(`${U}/courses/roles`)).course;
-  assert.deepEqual([page.lessons, page.moreComing, page.certificates.map((x) => x.title)], [1, true, certificates.map((x) => x.title)]);
+  ok(await content.post(`${A}/courses/${id}/publish`).send({}));
+  const page = ok(await request(server).get(`${U}/courses/two`)).course;
+  assert.deepEqual([page.lessons, page.moreComing, page.certificates.map((x) => x.title)], [1, true, titles]);
   const all = [[0, 6000], [6000, 12500]];
-  const mine = async (l) => ok(await l.get(`${U}/learn/roles`)).course;
-  const sales = await learner("Sana Sales", "9845000101", "sana@example.com");
-  const tech = await learner("Tej Tech", "9845000102", "tej@example.com");
-  for (const l of [sales, tech]) {
-    ok(await l.post(`${U}/courses/roles/enroll`), 201);
-    await play(l, L.One.id, all);
-    const m = await mine(l);
-    assert.deepEqual([m.status, m.lessonsCompleted, m.lessonsTotal, m.certificateNo], ["active", 1, 1, null], "every open lesson is done, but the course is not");
-  }
-  refused(await sales.post(`${U}/courses/roles/certificate`).send({ certificate: "ceo" }), 400);
-  assert.equal(ok(await sales.post(`${U}/courses/roles/certificate`).send({ certificate: "ixitek-sales-engineer" })).course.track, "ixitek-sales-engineer");
+  const l = await learner("Sana Rao", "9845000101", "sana@example.com");
+  const mine = async () => ok(await l.get(`${U}/learn/two`)).course;
+  ok(await l.post(`${U}/courses/two/enroll`), 201);
+  await play(l, L.One.id, all);
+  let m = await mine();
+  assert.deepEqual([m.status, m.lessonsCompleted, m.lessonsTotal, m.earned], ["active", 1, 1, []], "every open lesson is done, but the course is not");
 
   // The rest goes live. "keep" does not leave learners behind on the unfinished course.
-  const publish = (body = {}) => content.post(`${A}/courses/${c.id}/publish`).send({ includeReady: true, transition: "keep", ...body });
-  for (const n of ["Two", "Sell", "Test", "Handover"]) ok(await content.post(`${A}/lessons/${L[n].id}/publish`).send({ transition: "keep" }));
+  for (const n of ["Two", "Three"]) ok(await content.post(`${A}/lessons/${L[n].id}/publish`).send({ transition: "keep" }));
+  const publish = () => content.post(`${A}/courses/${id}/publish`).send({ includeReady: true, transition: "keep" });
   ok(await publish());
   await worker.drain();
-  const names = (m) => m.modules.flatMap((x) => x.lessons.map((l) => l.title));
-  assert.deepEqual(names(await mine(sales)), ["One", "Two", "Sell", "Handover"]);
-  assert.deepEqual(names(await mine(tech)), ["One", "Two", "Handover"], "before choosing, only the shared lessons");
-  refused(await sales.post(`${U}/lessons/${L.Test.id}/open`), 404);
-  for (const n of ["Two", "Sell", "Handover"]) await play(sales, L[n].id, all);
-  assert.deepEqual([(await mine(sales)).status, (await mine(sales)).certificateNo], ["active", null], "still announced as unfinished");
+  for (const n of ["Two", "Three"]) await play(l, L[n].id, all);
+  m = await mine();
+  assert.deepEqual([m.status, m.lessonsCompleted, m.earned], ["active", 3, []], "still announced as unfinished");
 
-  // Course complete: the finished learner gets the certificate without doing anything.
-  ok(await content.put(`${A}/courses/${c.id}`).send({ moreComing: false }));
+  // Course complete: the learner gets both certificates without choosing or doing anything.
+  ok(await content.put(`${A}/courses/${id}`).send({ moreComing: false }));
   c = await get();
   assert.equal(c.hasChanges, true);
   ok(await publish());
   await worker.drain();
-  const s = await mine(sales);
-  assert.equal(s.status, "completed");
-  const cert = ok(await request(server).get(`${U}/certificates/${s.certificateNo}`)).certificate;
-  assert.deepEqual([cert.award, cert.course, cert.holder], ["Ixitek Sales Engineer", "Roles", "Sana Sales"]);
-  refused(await sales.post(`${U}/courses/roles/certificate`).send({ certificate: "ixitek-technical-support-engineer" }), 409, /finished/);
+  m = await mine();
+  assert.deepEqual([m.status, m.earned.map((x) => x.title)], ["completed", titles]);
+  assert.equal(new Set(m.earned.map((x) => x.certificateNo)).size, 2);
+  const enrolled = ok(await l.get(`${U}/me`)).me.enrollments.filter((e) => e.slug === "two");
+  assert.deepEqual([enrolled.length, enrolled[0].earned.length], [1, 2], "one course in the list, two certificates");
+  for (const [i, x] of m.earned.entries()) {
+    const cert = ok(await request(server).get(`${U}/certificates/${x.certificateNo}`)).certificate;
+    assert.deepEqual([cert.award, cert.course, cert.holder, cert.status], [titles[i], "Two", "Sana Rao", "valid"]);
+    const pdf = await l.get(`${U}/certificates/${x.certificateNo}/pdf`).buffer(true).parse((res, cb) => { const d = []; res.on("data", (b) => d.push(b)); res.on("end", () => cb(null, Buffer.concat(d))); });
+    assert.equal(pdf.body.subarray(0, 5).toString(), "%PDF-");
+  }
+  await mine();
+  assert.equal(Number((await db.one("SELECT COUNT(*) AS n FROM uni_certificates WHERE course_id = :c", { c: id })).n), 2, "opening the course again issues nothing new");
+
+  // One email with both.
   await jobs.drain();
-  const mail = await db.one("SELECT subject FROM email_messages WHERE template = 'university_certificate' AND to_email = 'sana@example.com'");
-  assert.equal(mail.subject, "Your certificate: Ixitek Sales Engineer");
+  const mails = await db.query("SELECT subject, body_text, attachments_json FROM email_messages WHERE template = 'university_certificate' AND to_email = 'sana@example.com'");
+  assert.deepEqual(mails.map((x) => x.subject), ["Your 2 certificates: Two"]);
+  assert.ok(titles.every((t) => mails[0].body_text.includes(t)));
+  assert.equal((typeof mails[0].attachments_json === "string" ? JSON.parse(mails[0].attachments_json) : mails[0].attachments_json).length, 2);
 
-  // The other role: nothing before the choice, then only its own lessons are needed.
-  for (const n of ["Two", "Handover"]) await play(tech, L[n].id, all);
-  assert.equal((await mine(tech)).certificateNo, null, "no certificate without a choice");
-  const t1 = ok(await tech.post(`${U}/courses/roles/certificate`).send({ certificate: "ixitek-technical-support-engineer" })).course;
-  assert.deepEqual([t1.status, names(t1)], ["active", ["One", "Two", "Test", "Handover"]]);
-  await play(tech, L.Test.id, all);
-  const t2 = await mine(tech);
-  assert.equal(ok(await request(server).get(`${U}/certificates/${t2.certificateNo}`)).certificate.award, "Ixitek Technical Support Engineer");
-  const pdf = await tech.get(`${U}/certificates/${t2.certificateNo}/pdf`).buffer(true).parse((res, cb) => { const d = []; res.on("data", (x) => d.push(x)); res.on("end", () => cb(null, Buffer.concat(d))); });
-  assert.equal(pdf.body.subarray(0, 5).toString(), "%PDF-");
-  if (process.env.KEEP_CERT) fs.writeFileSync(process.env.KEEP_CERT, pdf.body);
+  // Reissuing one leaves the other alone.
+  const first = ok(await owner.get(`${A}/certificates?q=${m.earned[0].certificateNo}`)).certificates[0];
+  const n = ok(await owner.post(`${A}/certificates/${first.id}/reissue`).send({ reason: "Printed again" }));
+  const after = (await mine()).earned;
+  assert.deepEqual(after.map((x) => x.title).sort(), [...titles].sort());
+  assert.ok(after.some((x) => x.certificateNo === n.certificateNo) && after.some((x) => x.certificateNo === m.earned[1].certificateNo));
 
-  // Renaming a certificate keeps lessons and learners; export, import and copy carry everything.
-  ok(await content.put(`${A}/courses/${c.id}`).send({ certificates: [{ ...c.certificates[0], title: "Sales Engineer (Ixitek)" }, c.certificates[1]] }));
-  const file = ok(await content.get(`${A}/courses/${c.id}/file`));
-  assert.deepEqual([file.course.certificates[0], file.modules[1].lessons[0].tracks, file.course.moreComing], [{ key: "ixitek-sales-engineer", title: "Sales Engineer (Ixitek)" }, ["ixitek-sales-engineer"], false]);
-  const copy = ok(await content.post(`${A}/courses/${c.id}/duplicate`).send({}), 201);
-  assert.deepEqual(ok(await content.get(`${A}/courses/${copy.id}`)).course.modules[1].lessons.map((l) => l.tracks.length), [1, 1, 0]);
+  // Export and copy carry the settings.
+  const file = ok(await content.get(`${A}/courses/${id}/file`));
+  assert.deepEqual([file.course.certificates.map((x) => x.title), file.course.moreComing], [titles, false]);
+  const copy = ok(await content.post(`${A}/courses/${id}/duplicate`).send({}), 201);
+  assert.equal(ok(await content.get(`${A}/courses/${copy.id}`)).course.certificates.length, 2);
 });
 
 test("the preview picture also works on servers with more than 64 processor cores", async () => {

@@ -38,7 +38,7 @@ export default function Verify() {
     setMine(false);
     if (!session || !no) return;
     let on = true;
-    apiFetch("/api/university/me").then(({ me }) => on && setMine(Boolean(me?.registered && me.enrollments.some((e) => e.certificateNo === no.toUpperCase())))).catch(() => {});
+    apiFetch("/api/university/me").then(({ me }) => on && setMine(Boolean(me?.registered && me.enrollments.some((e) => e.earned.some((x) => x.certificateNo === no.toUpperCase()))))).catch(() => {});
     return () => {
       on = false;
     };

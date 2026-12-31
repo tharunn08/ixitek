@@ -147,7 +147,7 @@ async function exportXlsx(type, q) {
       rows.map((s) => ({ name: s.name, mobile: s.mobile, email: s.email, status: s.status, reg: ist(s.registered_at), last: ist(s.last_active_at), enr: n(s.enr), done: n(s.done), certs: n(s.certs), ms: mins(s.ms) })));
   } else if (type === "progress") {
     const { w, p } = students.enrollmentWhere(q);
-    const enr = await query(`SELECT e.*, c.title, s.name, s.email, s.mobile, v.version_no, l.title AS last_lesson, (SELECT certificate_no FROM uni_certificates x WHERE x.enrollment_id = e.id AND x.status = 'valid' LIMIT 1) AS cert ${students.ENR_FROM} WHERE ${w} ORDER BY e.id LIMIT 5000`, p);
+    const enr = await query(`SELECT e.*, c.title, s.name, s.email, s.mobile, v.version_no, l.title AS last_lesson, (SELECT GROUP_CONCAT(certificate_no ORDER BY id SEPARATOR ', ') FROM uni_certificates x WHERE x.enrollment_id = e.id AND x.status = 'valid') AS cert ${students.ENR_FROM} WHERE ${w} ORDER BY e.id LIMIT 5000`, p);
     const summary = [];
     const lessons = [];
     const attempts = [];

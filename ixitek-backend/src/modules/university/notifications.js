@@ -31,7 +31,10 @@ bus.on("university.retake_decided", async ({ requestId }) => {
   const r = await retake(requestId);
   if (r) await email.queue("university_retake_decided", r.email, { name: r.name, course: r.course, lesson: r.lesson, slug: r.slug, lessonId: String(r.lid), approved: r.status === "approved", remarks: r.remarks }, { key: requestId, related: { type: "university_retake", id: r.id } });
 });
-bus.on("university.certificate_issued", async ({ certificateId }) => {
-  const c = await certificates.byId(certificateId);
-  await email.queue("university_certificate", c.email, { name: c.holder, course: c.course, award: c.award, certificateNo: c.certificateNo, verifyUrl: c.verifyUrl }, { key: certificateId, related: { type: "university_certificate", id: c.certificateNo }, attachments: [{ kind: "certificate", id: certificateId }] });
+bus.on("university.certificate_issued", async ({ certificateIds, certificateId }) => {
+  // One email with every certificate of the course. (Events queued before several were possible carry one id.)
+  const list = [];
+  for (const id of certificateIds || [certificateId]) list.push(await certificates.byId(id));
+  const c = list[0];
+  await email.queue("university_certificate", c.email, { name: c.holder, course: c.course, certificates: list.map((x) => ({ title: x.award, certificateNo: x.certificateNo, verifyUrl: x.verifyUrl })) }, { key: c.id, related: { type: "university_certificate", id: c.certificateNo }, attachments: list.map((x) => ({ kind: "certificate", id: x.id })) });
 });
