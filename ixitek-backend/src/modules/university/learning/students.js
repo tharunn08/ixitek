@@ -116,6 +116,25 @@ async function enroll(user, slug) {
   });
 }
 
+/** The learner chooses the certificate to work towards. It can change until the course is finished. */
+async function chooseTrack(user, slug, key) {
+  return tx(async (conn) => {
+    const student = await progress.studentOf(user, conn);
+    const c = await one("SELECT * FROM uni_courses WHERE slug = :s", { s: str(slug, 160) }, conn);
+    const e = c && (await one("SELECT * FROM uni_enrollments WHERE student_id = :s AND course_id = :c FOR UPDATE", { s: student.id, c: c.id }, conn));
+    if (!c) throw notFound("Course not found.");
+    progress.assertEnrollment(e, c);
+    const snap = (await versions.get(e.course_version_id, conn)).snapshot;
+    const cert = progress.trackOf(snap, String(key || ""));
+    if (!cert) throw new AppError(400, "BAD_REQUEST", "Choose one of the certificates of this course.");
+    if (e.track === cert.key) return;
+    if (e.status === "completed") throw conflict("You finished this course and have your certificate. Contact Ixitek to work towards another one.");
+    await query("UPDATE uni_enrollments SET track = :t WHERE id = :id", { t: cert.key, id: e.id }, conn);
+    await events.add(conn, { studentId: student.id, enrollmentId: e.id, courseId: c.id, type: "certificate_chosen", data: { certificate: cert.title, before: progress.trackOf(snap, e.track)?.title || null } });
+    await progress.recalculate(conn, e.id);
+  });
+}
+
 // ── Staff: students ──
 const studentJson = (s) => ({ id: String(s.id), userId: String(s.user_id), name: s.name, mobile: s.mobile, email: s.email, status: s.status, suspendedReason: s.suspended_reason, registeredAt: s.registered_at, lastActiveAt: s.last_active_at });
 function studentWhere(q) {
@@ -166,7 +185,7 @@ const enrollmentJson = (e) => ({ id: String(e.id), courseId: String(e.course_id)
 
 /** Modules and lessons of one enrolment with completion, scores, attempts and retakes. */
 async function lessonsOf(e) {
-  const eff = await progress.effective(e.course_version_id);
+  const eff = await progress.effective(e.course_version_id, null, e.track);
   const rows = await query("SELECT * FROM uni_lesson_progress WHERE enrollment_id = :e", { e: e.id });
   const seq = progress.sequence(eff, rows);
   const attempts = await query("SELECT * FROM uni_exam_attempts WHERE enrollment_id = :e ORDER BY lesson_id, attempt_no", { e: e.id });
@@ -300,4 +319,4 @@ async function resetLesson(enrollmentId, lessonId, reason, ctx) {
   });
 }
 
-module.exports = { register, enroll, missingPrerequisites, list, detail, timeline, update, setStatus, listEnrollments, adminEnroll, setEnrollmentStatus, resetLesson, lessonsOf, studentWhere, enrollmentWhere, studentJson, normalizeMobile, emailKey, ENR_FROM };
+module.exports = { register, enroll, chooseTrack, missingPrerequisites, list, detail, timeline, update, setStatus, listEnrollments, adminEnroll, setEnrollmentStatus, resetLesson, lessonsOf, studentWhere, enrollmentWhere, studentJson, normalizeMobile, emailKey, ENR_FROM };

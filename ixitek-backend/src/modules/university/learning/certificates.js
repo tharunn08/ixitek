@@ -26,14 +26,16 @@ async function issue(conn, enrollmentId, { by = null, replaces = null } = {}) {
   if (!e || e.status !== "completed") throw conflict("A certificate is issued only after the course is completed.");
   const existing = await one("SELECT id, certificate_no FROM uni_certificates WHERE enrollment_id = :id AND status = 'valid'", { id: e.id }, conn);
   if (existing) return { id: String(existing.id), certificateNo: existing.certificate_no, created: false };
-  const title = require("../../../core/db.js").json(e.snapshot_json).title;
+  const snap = require("../../../core/db.js").json(e.snapshot_json);
+  const title = snap.title;
+  const award = (snap.certificates || []).find((c) => c.key === e.track)?.title || null;
   for (let i = 0; ; i++) {
     const no = `IXU-${new Date().getUTCFullYear()}-${code(4)}-${code(4)}`;
     try {
       const r = await query(
-        `INSERT INTO uni_certificates (certificate_no, enrollment_id, student_id, course_id, course_version_id, holder_name, course_title, completed_at, issued_by, replaces_id)
-         VALUES (:n, :e, :s, :c, :v, :h, :t, :d, :u, :r)`,
-        { n: no, e: e.id, s: e.student_id, c: e.course_id, v: e.course_version_id, h: e.name, t: title, d: e.completed_at, u: by, r: replaces }, conn
+        `INSERT INTO uni_certificates (certificate_no, enrollment_id, student_id, course_id, course_version_id, holder_name, course_title, award_title, completed_at, issued_by, replaces_id)
+         VALUES (:n, :e, :s, :c, :v, :h, :t, :aw, :d, :u, :r)`,
+        { n: no, e: e.id, s: e.student_id, c: e.course_id, v: e.course_version_id, h: e.name, t: title, aw: award, d: e.completed_at, u: by, r: replaces }, conn
       );
       await events.add(conn, { studentId: e.student_id, enrollmentId: e.id, courseId: e.course_id, type: replaces ? "certificate_reissued" : "certificate_issued", data: { certificateNo: no }, actorId: by });
       await bus.emit("university.certificate_issued", { certificateId: String(r.insertId) }, conn, { key: String(r.insertId) });
@@ -45,7 +47,7 @@ async function issue(conn, enrollmentId, { by = null, replaces = null } = {}) {
 }
 
 const J = (c) => ({
-  id: String(c.id), certificateNo: c.certificate_no, holder: c.holder_name, course: c.course_title, courseId: String(c.course_id), studentId: String(c.student_id), enrollmentId: String(c.enrollment_id), status: c.status, issuedAt: c.issued_at, completedAt: c.completed_at,
+  id: String(c.id), certificateNo: c.certificate_no, holder: c.holder_name, course: c.course_title, award: c.award_title || null, courseId: String(c.course_id), studentId: String(c.student_id), enrollmentId: String(c.enrollment_id), status: c.status, issuedAt: c.issued_at, completedAt: c.completed_at,
   reason: c.status_reason, changedAt: c.status_changed_at, changedBy: c.changed_by || null, email: c.email, mobile: c.mobile, replaces: c.replaces_no || null, replacedBy: c.replaced_by_no || null, verifyUrl: verifyUrl(c.certificate_no),
 });
 const SELECT = `SELECT c.*, s.email, s.mobile, u.email AS changed_by, o.certificate_no AS replaces_no, n.certificate_no AS replaced_by_no
@@ -78,7 +80,7 @@ async function byId(id) {
 /** What anyone may see when they check a certificate: no contact details. */
 async function verify(no) {
   const c = await byNo(no);
-  return { certificateNo: c.certificateNo, holder: c.holder, course: c.course, issuedAt: c.issuedAt, completedAt: c.completedAt, status: c.status, statusChangedAt: c.changedAt, replacedBy: c.replacedBy };
+  return { certificateNo: c.certificateNo, holder: c.holder, course: c.course, award: c.award, issuedAt: c.issuedAt, completedAt: c.completedAt, status: c.status, statusChangedAt: c.changedAt, replacedBy: c.replacedBy };
 }
 
 function needReason(reason) {
@@ -146,8 +148,11 @@ async function pdf(cert) {
     doc.fillColor(NAVY);
     text(cert.holder, L, 176);
     doc.fillColor(GREY).font("Helvetica").fontSize(12);
-    text("has completed every lesson and passed every assessment of the course", L, 236);
-    doc.fillColor(BLUE).font("Helvetica-Bold").fontSize(22).text(safe(cert.course), L, 260, { width: W - L - 220, height: 84, ellipsis: true });
+    text(cert.award ? "has completed every lesson, passed every assessment and earned the title" : "has completed every lesson and passed every assessment of the course", L, 236);
+    doc.fillColor(BLUE).font("Helvetica-Bold").fontSize(cert.award ? 26 : 22).text(safe(cert.award || cert.course), L, 260, { width: W - L - 220, height: cert.award ? 62 : 84, ellipsis: true });
+    if (cert.award) {
+      doc.fillColor(GREY).font("Helvetica").fontSize(12).text(`Course: ${safe(cert.course)}`, L, Math.min(doc.y + 8, 330), { width: W - L - 220, height: 30, ellipsis: true });
+    }
     const y = H - 168;
     const col = (label, value, x) => {
       doc.fillColor(GREY).font("Helvetica").fontSize(9);

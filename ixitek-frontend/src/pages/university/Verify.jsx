@@ -61,7 +61,7 @@ export default function Verify() {
           <h2 className={`flex items-center gap-2 font-display text-lg font-bold ${st[2]}`}><Icon name={st[0]} className="h-6 w-6 shrink-0" /> {st[1]}</h2>
           <div className="mt-6 grid gap-8 sm:grid-cols-[1fr_auto]">
             <dl className="flex flex-col gap-4 text-sm">
-              {[["Name", c.holder], ["Course", c.course], ["Completed", day(c.completedAt)], ["Issued", day(c.issuedAt)], ["Certificate number", c.certificateNo], c.status !== "valid" && [c.status === "revoked" ? "Revoked" : "Replaced", day(c.statusChangedAt)]].filter(Boolean).map(([k, v]) => <div key={k}><dt className="text-ink-500">{k}</dt><dd className="mt-0.5 text-base font-semibold text-ink-900">{v}</dd></div>)}
+              {[["Name", c.holder], c.award && ["Certified as", c.award], ["Course", c.course], ["Completed", day(c.completedAt)], ["Issued", day(c.issuedAt)], ["Certificate number", c.certificateNo], c.status !== "valid" && [c.status === "revoked" ? "Revoked" : "Replaced", day(c.statusChangedAt)]].filter(Boolean).map(([k, v]) => <div key={k}><dt className="text-ink-500">{k}</dt><dd className="mt-0.5 text-base font-semibold text-ink-900">{v}</dd></div>)}
             </dl>
             <img src={`${API_BASE}/api/university/certificates/${c.certificateNo}/qr.svg`} alt="QR code of this page" width="144" height="144" className="h-36 w-36" />
           </div>

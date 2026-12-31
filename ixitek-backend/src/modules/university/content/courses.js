@@ -39,8 +39,29 @@ async function cleanCourse(body, cur = {}) {
     title, summary: str(pick("summary", cur.summary), 500), description: str(pick("description", cur.description), 20000), objectives: list(pick("objectives", json(cur.objectives_json, []))),
     category: str(pick("category", cur.category), 100), difficulty, accessType: access, priceAmount: amount === null ? null : String(amount), priceCurrency: currency,
     estimatedMinutes: intOrNull(pick("estimatedMinutes", cur.estimated_minutes), "estimatedMinutes", "Estimated duration", 1, 100000),
+    moreComing: Boolean(pick("moreComing", cur.more_coming)), certificates: cleanCertificates(pick("certificates", json(cur.certificates_json, [])), json(cur.certificates_json, [])),
   };
 }
+/** [{ key, title }]. A key stays the same when the title changes, so lessons and learners keep their certificate. */
+function cleanCertificates(input, cur) {
+  const known = new Set((cur || []).map((c) => c.key));
+  const out = [];
+  for (const c of Array.isArray(input) ? input : []) {
+    const title = str(c && c.title, 200);
+    if (!title) continue;
+    if (out.some((x) => x.title.toLowerCase() === title.toLowerCase())) throw invalid("certificates", `“${title}” is listed twice.`);
+    let key = c.key && (known.has(c.key) || /^[a-z0-9-]{1,40}$/.test(c.key)) ? String(c.key) : slugify(title).slice(0, 36);
+    for (let i = 2; out.some((x) => x.key === key) || (key !== c.key && known.has(key)); i++) key = `${slugify(title).slice(0, 36)}-${i}`;
+    out.push({ key, title });
+  }
+  if (out.length > 6) throw invalid("certificates", "A course can have at most 6 certificates.");
+  return out;
+}
+const cleanTracks = (v) => {
+  const t = [...new Set((Array.isArray(v) ? v : []).filter((k) => /^[a-z0-9-]{1,40}$/.test(String(k))).map(String))];
+  return t.length ? t : null;
+};
+const asJson = (v) => (v && v.length ? JSON.stringify(v) : null);
 
 async function createCourse(body, ctx) {
   const c = await cleanCourse(body);
@@ -87,12 +108,12 @@ async function updateCourse(id, body, ctx) {
     const auto = new RegExp(`^${slugify(cur.title)}(-\\d+)?$`).test(cur.slug);
     const slug = cur.published_version_id ? cur.slug : body.slug ? await freeSlug(slugify(body.slug), cur.id, conn) : auto && c.title !== cur.title ? await freeSlug(slugify(c.title), cur.id, conn) : cur.slug;
     await query(
-      `UPDATE uni_courses SET slug = :slug, title = :t, summary = :s, description = :d, objectives_json = :o, category = :c, difficulty = :df, access_type = :a, price_amount = :pa, price_currency = :pc, estimated_minutes = :m, updated_by = :u WHERE id = :id`,
-      { slug, t: c.title, s: c.summary, d: c.description || null, o: JSON.stringify(c.objectives), c: c.category, df: c.difficulty, a: c.accessType, pa: c.priceAmount, pc: c.priceCurrency, m: c.estimatedMinutes, u: ctx.user.id, id: cur.id }, conn
+      `UPDATE uni_courses SET slug = :slug, title = :t, summary = :s, description = :d, objectives_json = :o, category = :c, difficulty = :df, access_type = :a, price_amount = :pa, price_currency = :pc, estimated_minutes = :m, more_coming = :mc, certificates_json = :cj, updated_by = :u WHERE id = :id`,
+      { slug, t: c.title, s: c.summary, d: c.description || null, o: JSON.stringify(c.objectives), c: c.category, df: c.difficulty, a: c.accessType, pa: c.priceAmount, pc: c.priceCurrency, m: c.estimatedMinutes, mc: c.moreComing ? 1 : 0, cj: asJson(c.certificates), u: ctx.user.id, id: cur.id }, conn
     );
     if (body.prerequisites !== undefined) await setPrerequisites(conn, cur.id, body.prerequisites);
-    const before = { title: cur.title, summary: cur.summary, category: cur.category, difficulty: cur.difficulty, accessType: cur.access_type, estimatedMinutes: cur.estimated_minutes };
-    await log(ctx, "course.updated", "course", cur.id, { before, after: { title: c.title, summary: c.summary, category: c.category, difficulty: c.difficulty, accessType: c.accessType, estimatedMinutes: c.estimatedMinutes } }, conn);
+    const before = { title: cur.title, summary: cur.summary, category: cur.category, difficulty: cur.difficulty, accessType: cur.access_type, estimatedMinutes: cur.estimated_minutes, moreComing: Boolean(cur.more_coming), certificates: json(cur.certificates_json, []).map((x) => x.title) };
+    await log(ctx, "course.updated", "course", cur.id, { before, after: { title: c.title, summary: c.summary, category: c.category, difficulty: c.difficulty, accessType: c.accessType, estimatedMinutes: c.estimatedMinutes, moreComing: c.moreComing, certificates: c.certificates.map((x) => x.title) } }, conn);
   });
 }
 async function setCourseImage(id, kind, fileId, ctx) {
@@ -152,7 +173,7 @@ async function cleanLesson(body, cur = {}) {
   const rule = pick("completionRule", cur.completion_rule || "video_and_exam");
   if (!["video_and_exam", "video_only"].includes(rule)) throw invalid("completionRule", "Choose how the lesson is completed.");
   const def = cur.watch_percent || (await options.load()).watch_percent;
-  return { title, description: str(pick("description", cur.description), 60000), completionRule: rule, watchPercent: intOrNull(pick("watchPercent", def), "watchPercent", "Watch requirement", 1, 100) || def };
+  return { title, description: str(pick("description", cur.description), 60000), completionRule: rule, watchPercent: intOrNull(pick("watchPercent", def), "watchPercent", "Watch requirement", 1, 100) || def, tracks: cleanTracks(pick("tracks", json(cur.tracks_json, null))) };
 }
 async function createLesson(moduleId, body, ctx) {
   const l = await cleanLesson(body);
@@ -169,7 +190,7 @@ async function updateLesson(id, body, ctx) {
   return tx(async (conn) => {
     const cur = await row("lesson", id, conn, { lock: true });
     const l = await cleanLesson(body, cur);
-    await query("UPDATE uni_lessons SET title = :t, description = :d, completion_rule = :c, watch_percent = :w, updated_by = :u WHERE id = :id", { t: l.title, d: l.description || null, c: l.completionRule, w: l.watchPercent, u: ctx.user.id, id: cur.id }, conn);
+    await query("UPDATE uni_lessons SET title = :t, description = :d, completion_rule = :c, watch_percent = :w, tracks_json = :tr, updated_by = :u WHERE id = :id", { t: l.title, d: l.description || null, c: l.completionRule, w: l.watchPercent, tr: asJson(l.tracks), u: ctx.user.id, id: cur.id }, conn);
     await log(ctx, "lesson.updated", "lesson", cur.id, { before: { title: cur.title, completionRule: cur.completion_rule, watchPercent: cur.watch_percent }, after: { title: l.title, completionRule: l.completionRule, watchPercent: l.watchPercent } }, conn);
   });
 }
@@ -295,8 +316,8 @@ async function duplicateCourse(id, body, ctx) {
     const u = ctx.user.id;
     const title = str(body.title, 200) || `Copy of ${c.title}`.slice(0, 200);
     const r = await query(
-      `INSERT INTO uni_courses (slug, title, summary, description, objectives_json, category, difficulty, access_type, price_amount, price_currency, estimated_minutes, thumb_file_id, banner_file_id, sort_order, created_by, updated_by)
-       SELECT :slug, :t, summary, description, objectives_json, category, difficulty, access_type, price_amount, price_currency, estimated_minutes, thumb_file_id, banner_file_id, :n, :u, :u FROM uni_courses WHERE id = :id`,
+      `INSERT INTO uni_courses (slug, title, summary, description, objectives_json, category, difficulty, access_type, price_amount, price_currency, estimated_minutes, more_coming, certificates_json, thumb_file_id, banner_file_id, sort_order, created_by, updated_by)
+       SELECT :slug, :t, summary, description, objectives_json, category, difficulty, access_type, price_amount, price_currency, estimated_minutes, more_coming, certificates_json, thumb_file_id, banner_file_id, :n, :u, :u FROM uni_courses WHERE id = :id`,
       { slug: await freeSlug(slugify(title), null, conn), t: title, n: await nextOrder("uni_courses", "", {}, conn), u, id: c.id }, conn
     );
     const nc = r.insertId;
@@ -306,7 +327,7 @@ async function duplicateCourse(id, body, ctx) {
     for (const m of await query("SELECT * FROM uni_modules WHERE course_id = :id AND status <> 'archived' ORDER BY sort_order, id", { id: c.id }, conn)) {
       const nm = (await query("INSERT INTO uni_modules (course_id, title, description, objectives_json, sort_order, created_by, updated_by) SELECT :c, title, description, objectives_json, sort_order, :u, :u FROM uni_modules WHERE id = :id", { c: nc, u, id: m.id }, conn)).insertId;
       for (const l of await query("SELECT id FROM uni_lessons WHERE module_id = :id AND status <> 'archived' ORDER BY sort_order, id", { id: m.id }, conn)) {
-        const nl = (await query("INSERT INTO uni_lessons (module_id, title, description, video_id, completion_rule, watch_percent, sort_order, created_by, updated_by) SELECT :m, title, description, video_id, completion_rule, watch_percent, sort_order, :u, :u FROM uni_lessons WHERE id = :id", { m: nm, u, id: l.id }, conn)).insertId;
+        const nl = (await query("INSERT INTO uni_lessons (module_id, title, description, video_id, completion_rule, watch_percent, tracks_json, sort_order, created_by, updated_by) SELECT :m, title, description, video_id, completion_rule, watch_percent, tracks_json, sort_order, :u, :u FROM uni_lessons WHERE id = :id", { m: nm, u, id: l.id }, conn)).insertId;
         lessons++;
         await query("INSERT INTO uni_lesson_resources (lesson_id, file_id, title, sort_order, created_by) SELECT :n, file_id, title, sort_order, :u FROM uni_lesson_resources WHERE lesson_id = :id AND removed_at IS NULL", { n: nl, u, id: l.id }, conn);
         const ne = (await query("INSERT INTO uni_exams (lesson_id, question_count, duration_minutes, pass_percent, random_questions, shuffle_options, updated_by) SELECT :n, question_count, duration_minutes, pass_percent, random_questions, shuffle_options, :u FROM uni_exams WHERE lesson_id = :id", { n: nl, u, id: l.id }, conn)).insertId;
@@ -324,7 +345,7 @@ async function exportCourse(id, ctx) {
   const c = await row("course", id);
   const mods = await query("SELECT * FROM uni_modules WHERE course_id = :id AND status <> 'archived' ORDER BY sort_order, id", { id: c.id });
   const out = {
-    format: FORMAT, course: { title: c.title, summary: c.summary, description: c.description || "", objectives: json(c.objectives_json, []), category: c.category, difficulty: c.difficulty, accessType: c.access_type, priceAmount: s(c.price_amount), priceCurrency: c.price_currency, estimatedMinutes: c.estimated_minutes },
+    format: FORMAT, course: { title: c.title, summary: c.summary, description: c.description || "", objectives: json(c.objectives_json, []), category: c.category, difficulty: c.difficulty, accessType: c.access_type, priceAmount: s(c.price_amount), priceCurrency: c.price_currency, estimatedMinutes: c.estimated_minutes, moreComing: Boolean(c.more_coming), certificates: json(c.certificates_json, []) },
     modules: [],
   };
   for (const m of mods) {
@@ -332,7 +353,7 @@ async function exportCourse(id, ctx) {
     for (const l of await query("SELECT * FROM uni_lessons WHERE module_id = :id AND status <> 'archived' ORDER BY sort_order, id", { id: m.id })) {
       const e = await examJson(l.id);
       lessons.push({
-        title: l.title, description: l.description || "", completionRule: l.completion_rule, watchPercent: l.watch_percent,
+        title: l.title, description: l.description || "", completionRule: l.completion_rule, watchPercent: l.watch_percent, tracks: json(l.tracks_json, null) || undefined,
         exam: { questionCount: e.questionCount, durationMinutes: e.durationMinutes, passPercent: e.passPercent, randomQuestions: e.randomQuestions, shuffleOptions: e.shuffleOptions, questions: e.questions.map((q) => ({ question: q.question, options: q.options, correct: q.correct, explanation: q.explanation })) },
       });
     }
@@ -374,16 +395,16 @@ async function importCourse(data, ctx) {
   return tx(async (conn) => {
     const u = ctx.user.id;
     const cid = (await query(
-      `INSERT INTO uni_courses (slug, title, summary, description, objectives_json, category, difficulty, access_type, price_amount, price_currency, estimated_minutes, sort_order, created_by, updated_by)
-       VALUES (:slug, :t, :s, :d, :o, :c, :df, :a, :pa, :pc, :m, :so, :u, :u)`,
-      { slug: await freeSlug(slugify(course.title), null, conn), t: course.title, s: course.summary, d: course.description || null, o: JSON.stringify(course.objectives), c: course.category, df: course.difficulty, a: course.accessType, pa: course.priceAmount, pc: course.priceCurrency, m: course.estimatedMinutes, so: await nextOrder("uni_courses", "", {}, conn), u }, conn
+      `INSERT INTO uni_courses (slug, title, summary, description, objectives_json, category, difficulty, access_type, price_amount, price_currency, estimated_minutes, more_coming, certificates_json, sort_order, created_by, updated_by)
+       VALUES (:slug, :t, :s, :d, :o, :c, :df, :a, :pa, :pc, :m, :mc, :cj, :so, :u, :u)`,
+      { mc: course.moreComing ? 1 : 0, cj: asJson(course.certificates), slug: await freeSlug(slugify(course.title), null, conn), t: course.title, s: course.summary, d: course.description || null, o: JSON.stringify(course.objectives), c: course.category, df: course.difficulty, a: course.accessType, pa: course.priceAmount, pc: course.priceCurrency, m: course.estimatedMinutes, so: await nextOrder("uni_courses", "", {}, conn), u }, conn
     )).insertId;
     let lessons = 0;
     let questions = 0;
     for (const [mi, m] of modules.entries()) {
       const mid = (await query("INSERT INTO uni_modules (course_id, title, description, objectives_json, sort_order, created_by, updated_by) VALUES (:c, :t, :d, :o, :n, :u, :u)", { c: cid, t: m.title, d: m.description || null, o: JSON.stringify(m.objectives), n: mi + 1, u }, conn)).insertId;
       for (const [li, l] of m.lessons.entries()) {
-        const lid = (await query("INSERT INTO uni_lessons (module_id, title, description, completion_rule, watch_percent, sort_order, created_by, updated_by) VALUES (:m, :t, :d, :c, :w, :n, :u, :u)", { m: mid, t: l.title, d: l.description || null, c: l.completionRule, w: l.watchPercent, n: li + 1, u }, conn)).insertId;
+        const lid = (await query("INSERT INTO uni_lessons (module_id, title, description, completion_rule, watch_percent, tracks_json, sort_order, created_by, updated_by) VALUES (:m, :t, :d, :c, :w, :tr, :n, :u, :u)", { tr: asJson(l.tracks), m: mid, t: l.title, d: l.description || null, c: l.completionRule, w: l.watchPercent, n: li + 1, u }, conn)).insertId;
         const eid = (await query("INSERT INTO uni_exams (lesson_id, question_count, duration_minutes, pass_percent, random_questions, shuffle_options, updated_by) VALUES (:l, :q, :d, :p, :r, :s, :u)", { l: lid, q: l.exam.questionCount, d: l.exam.durationMinutes, p: l.exam.passPercent, r: l.exam.randomQuestions ? 1 : 0, s: l.exam.shuffleOptions ? 1 : 0, u }, conn)).insertId;
         lessons++;
         for (const [qi, q] of l.questions.entries()) (await query("INSERT INTO uni_questions (exam_id, question, options_json, correct_index, explanation, sort_order, created_by, updated_by) VALUES (:e, :q, :o, :c, :x, :n, :u, :u)", { e: eid, q: q.question, o: JSON.stringify(q.options), c: q.correct, x: q.explanation || null, n: qi + 1, u }, conn), questions++);
@@ -420,7 +441,7 @@ async function listCourses({ status, q } = {}) {
 }
 const courseJson = (c, no) => ({
   id: s(c.id), slug: c.slug, title: c.title, summary: c.summary, description: c.description || "", objectives: json(c.objectives_json, []), category: c.category, difficulty: c.difficulty, accessType: c.access_type, priceAmount: s(c.price_amount), priceCurrency: c.price_currency,
-  estimatedMinutes: c.estimated_minutes, thumb: s(c.thumb_file_id), banner: s(c.banner_file_id), status: c.status, publishAt: iso(c.publish_at), publishError: c.publish_error, publishedAt: iso(c.published_at), version: no(c.published_version_id), createdAt: iso(c.created_at), updatedAt: iso(c.updated_at),
+  estimatedMinutes: c.estimated_minutes, moreComing: Boolean(c.more_coming), certificates: json(c.certificates_json, []), thumb: s(c.thumb_file_id), banner: s(c.banner_file_id), status: c.status, publishAt: iso(c.publish_at), publishError: c.publish_error, publishedAt: iso(c.published_at), version: no(c.published_version_id), createdAt: iso(c.created_at), updatedAt: iso(c.updated_at),
 });
 
 /** The whole course as the admin edits it: modules, lessons, video and exam state, and what is missing. */
@@ -439,7 +460,7 @@ const moduleJson = (m, no) => ({ id: s(m.id), courseId: s(m.course_id), title: m
 
 async function lessonRows(where, params) {
   const rows = await query(
-    `SELECT l.*, m.course_id, m.title AS module_title, m.status AS module_status, c.title AS course_title, c.status AS course_status, c.slug AS course_slug, v.title AS video_title, v.status AS v_status, v.current_version_id, v.published_version_id AS v_pub,
+    `SELECT l.*, m.course_id, m.title AS module_title, m.status AS module_status, c.title AS course_title, c.status AS course_status, c.slug AS course_slug, c.certificates_json, v.title AS video_title, v.status AS v_status, v.current_version_id, v.published_version_id AS v_pub,
             cv.upload_status, cv.processing_status, cv.progress_percent AS v_progress, COALESCE(pv.duration_ms, cv.duration_ms) AS duration_ms, e.question_count, e.pass_percent, e.duration_minutes,
             (SELECT COUNT(*) FROM uni_questions q WHERE q.exam_id = e.id AND q.removed_at IS NULL) AS questions,
             (SELECT COUNT(*) FROM uni_lesson_resources r WHERE r.lesson_id = l.id AND r.removed_at IS NULL) AS resources
@@ -453,7 +474,7 @@ async function lessonRows(where, params) {
   const out = [];
   for (const l of rows) {
     out.push({
-      id: s(l.id), moduleId: s(l.module_id), module: l.module_title, moduleStatus: l.module_status, courseId: s(l.course_id), course: l.course_title, courseStatus: l.course_status, courseSlug: l.course_slug, title: l.title, completionRule: l.completion_rule, watchPercent: l.watch_percent, status: l.status, version: no(l.published_version_id),
+      id: s(l.id), moduleId: s(l.module_id), module: l.module_title, moduleStatus: l.module_status, courseId: s(l.course_id), course: l.course_title, courseStatus: l.course_status, courseSlug: l.course_slug, title: l.title, completionRule: l.completion_rule, watchPercent: l.watch_percent, tracks: json(l.tracks_json, null) || [], certificates: json(l.certificates_json, []), status: l.status, version: no(l.published_version_id),
       publishAt: iso(l.publish_at), publishError: l.publish_error, publishedAt: iso(l.published_at), updatedAt: iso(l.updated_at),
       video: l.video_id ? { id: s(l.video_id), title: l.video_title, durationMs: l.duration_ms === null ? null : Number(l.duration_ms), progress: l.v_progress, ...states({ status: l.v_status, current_version_id: l.current_version_id, published_version_id: l.v_pub }, l) } : null,
       exam: { questions: Number(l.questions), questionCount: l.question_count, passPercent: l.pass_percent, durationMinutes: l.duration_minutes }, resources: Number(l.resources),

@@ -55,6 +55,7 @@ router.post("/register", registerLimit, optionalAuth, ah(async (req, res) => {
 router.use(requireAuth);
 router.use((req, res, next) => (res.set("Cache-Control", "private, no-store"), next()));
 router.get("/me", ah(async (req, res) => res.json({ me: await views.me(req.user) })));
+router.post("/courses/:slug/certificate", ah(async (req, res) => (await students.chooseTrack(req.user, req.params.slug, req.body?.certificate), res.json({ course: await views.learnerCourse(req.user, req.params.slug) }))));
 router.post("/courses/:slug/enroll", ah(async (req, res) => res.status(201).json(await students.enroll(req.user, req.params.slug))));
 
 router.get("/learn/:slug", ah(async (req, res) => res.json({ course: await views.learnerCourse(req.user, req.params.slug) })));

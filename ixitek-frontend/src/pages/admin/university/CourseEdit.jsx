@@ -72,7 +72,7 @@ function Details({ course, reload }) {
   const can = useCan();
   const all = useApi(`${A}/courses?status=all`);
   const { f, setF, bind, dirty } = useForm({
-    title: course.title, slug: course.slug, summary: course.summary, description: course.description, objectives: course.objectives.join("\n"), category: course.category, difficulty: course.difficulty, accessType: course.accessType, priceAmount: course.priceAmount || "", priceCurrency: course.priceCurrency || "INR", estimatedMinutes: course.estimatedMinutes || "", prerequisites: course.prerequisites.map((p) => p.id),
+    title: course.title, slug: course.slug, summary: course.summary, description: course.description, objectives: course.objectives.join("\n"), category: course.category, difficulty: course.difficulty, accessType: course.accessType, priceAmount: course.priceAmount || "", priceCurrency: course.priceCurrency || "INR", estimatedMinutes: course.estimatedMinutes || "", prerequisites: course.prerequisites.map((p) => p.id), moreComing: course.moreComing, certificates: course.certificates,
   }, `${course.id}-${course.updatedAt}`);
   const { run, busy, error, fields } = useRun();
   const save = async (e) => {
@@ -102,6 +102,23 @@ function Details({ course, reload }) {
             </>}
           </div>
           {f.accessType === "paid" && <Notice>Learners request enrolment. You receive an email, arrange the payment, and activate them under Enrollment management.</Notice>}
+          <div role="group" aria-labelledby="uni-certs" className="flex flex-col gap-1.5">
+            <span id="uni-certs" className="text-xs font-semibold text-ink-700">Certificates</span>
+            <div className="flex flex-col gap-2">
+              {f.certificates.map((c, i) => (
+                <div key={c.key || `new-${i}`} className="flex gap-2">
+                  <input className={inputCls} maxLength={200} aria-label={`Certificate ${i + 1}`} placeholder="Certificate name" value={c.title} onChange={(e) => setF({ ...f, certificates: f.certificates.map((x, n) => (n === i ? { ...x, title: e.target.value } : x)) })} />
+                  <Btn variant="ghost" icon="X" aria-label={`Remove certificate ${i + 1}`} onClick={() => setF({ ...f, certificates: f.certificates.filter((_, n) => n !== i) })} />
+                </div>
+              ))}
+              {f.certificates.length < 6 && <div><Btn size="sm" icon="Plus" onClick={() => setF({ ...f, certificates: [...f.certificates, { key: "", title: "" }] })}>Add certificate</Btn></div>}
+            </div>
+            {fields.certificates ? <p role="alert" className="text-xs font-semibold text-red-700">{fields.certificates}</p> : <p className="text-xs text-ink-500">Name the certificates of this course, for example by role. The learner chooses one and takes the lessons for it. With no name here, everyone gets one certificate with the course name.</p>}
+          </div>
+          <div className="rounded-lg border border-ink-200 p-3">
+            <label className="flex items-start gap-2.5 text-sm font-semibold text-ink-900"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-600" checked={f.moreComing} onChange={(e) => setF({ ...f, moreComing: e.target.checked })} /> More lessons are coming</label>
+            <p className="mt-1 pl-6.5 text-xs text-ink-500">Learners can take the published lessons, but nobody finishes the course or gets a certificate yet. Clear this and publish when the last lesson is live.</p>
+          </div>
           <Field label="Prerequisites" error={fields.prerequisites} hint="Learners must complete these courses first">
             <div className="flex flex-col gap-1.5 rounded-lg border border-ink-200 p-3">
               {!others.length && <span className="text-sm text-ink-500">There is no other course yet.</span>}

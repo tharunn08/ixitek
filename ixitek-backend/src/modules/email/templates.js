@@ -119,8 +119,8 @@ const T = {
     const t = approved ? `Hello ${name}, you can sit the exam of “${lesson}” (${course}) again. The approval is for one attempt.` : `Hello ${name}, your request to sit the exam of “${lesson}” (${course}) again was not approved.`;
     return { subject: `${title}: ${lesson}`, html: layout(title, p(t) + (remarks ? p(`Remarks: ${remarks}`) : ""), { cta: { label: "Open the lesson", url } }), text: `${t}\n${remarks ? `Remarks: ${remarks}\n` : ""}${url}` };
   },
-  university_certificate({ name, course, certificateNo, verifyUrl }) {
-    return { subject: `Your certificate: ${course}`, html: layout(`Congratulations, ${name}`, p(`You completed “${course}”. Your certificate is attached.`) + kv([["Certificate number", certificateNo]]) + p("Anyone can check it with the number or the QR code."), { cta: { label: "View certificate", url: verifyUrl } }), text: `Congratulations, ${name}. You completed “${course}”.\nCertificate number: ${certificateNo}\n${verifyUrl}` };
+  university_certificate({ name, course, award, certificateNo, verifyUrl }) {
+    return { subject: `Your certificate: ${award || course}`, html: layout(`Congratulations, ${name}`, p(award ? `You completed “${course}” and earned the title “${award}”. Your certificate is attached.` : `You completed “${course}”. Your certificate is attached.`) + kv([["Certificate number", certificateNo]]) + p("Anyone can check it with the number or the QR code."), { cta: { label: "View certificate", url: verifyUrl } }), text: `Congratulations, ${name}. You completed “${course}”${award ? ` and earned the title “${award}”` : ""}.\nCertificate number: ${certificateNo}\n${verifyUrl}` };
   },
   generic({ subject, title, message, cta }) {
     return { subject, html: layout(title || subject, p(message), { cta }), text: `${message}${cta ? `\n${cta.url}` : ""}` };

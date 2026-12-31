@@ -55,7 +55,59 @@ export default function Learn() {
           {c.certificateNo && <Link to={`/university/verify/${c.certificateNo}`} className={btnPrimary}>View certificate</Link>}
         </div>
       )}
+      {c.status === "active" && <Goal course={c} onChanged={(course) => setState({ course, error: null })} />}
+      {c.status === "active" && c.moreComing && c.lessonsTotal > 0 && c.lessonsCompleted === c.lessonsTotal && (
+        <div className="mb-6 flex items-center gap-4 rounded-xl bg-brand-50 px-5 py-4 text-brand-950">
+          <Icon name="CheckCircle2" className="h-6 w-6 shrink-0 text-brand-700" />
+          <p className="min-w-0 flex-1"><span className="font-semibold">You are up to date.</span> You completed every lesson that is open. More lessons are coming, and you get your certificate after the last one.</p>
+        </div>
+      )}
       <Classroom course={c} lessonId={lessonId} api={learnerApi} linkTo={linkTo} onGo={go} onCourseChanged={load} />
     </div>
+  );
+}
+
+/** The certificate this learner works towards: a choice first, then one quiet line. */
+function Goal({ course: c, onChanged }) {
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  if (!c.certificates.length) return null;
+  const mine = c.certificates.find((x) => x.key === c.track);
+  const choose = async (key) => {
+    if (key === c.track) return setEditing(false);
+    setBusy(key);
+    setError("");
+    try {
+      const d = await apiFetch(`/api/university/courses/${encodeURIComponent(c.slug)}/certificate`, { method: "POST", body: { certificate: key } });
+      onChanged(d.course);
+      setEditing(false);
+    } catch (e) {
+      setError(e.message);
+    }
+    setBusy("");
+  };
+  if (mine && !editing) {
+    return (
+      <p className="mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-600">
+        <Icon name="Award" className="h-4 w-4 text-brand-600" /> Your certificate: <span className="font-semibold text-ink-900">{mine.title}</span>
+        {c.certificates.length > 1 && <button type="button" className="focus-ring rounded font-semibold text-brand-700 hover:underline" onClick={() => setEditing(true)}>Change</button>}
+      </p>
+    );
+  }
+  return (
+    <section aria-label="Choose your certificate" className="mb-6 rounded-xl border border-brand-200 bg-brand-50 p-5">
+      <h2 className="font-display text-lg font-bold text-ink-900">Which certificate do you want to earn?</h2>
+      <p className="mt-1 text-sm text-ink-600">It decides which lessons you take. You can change it until you finish the course.</p>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        {c.certificates.map((x) => (
+          <button key={x.key} type="button" disabled={Boolean(busy)} aria-pressed={x.key === c.track} onClick={() => choose(x.key)} className={`focus-ring flex items-center gap-3 rounded-xl border bg-white px-4 py-3.5 text-left font-semibold text-ink-900 transition-colors hover:border-brand-500 disabled:opacity-60 ${x.key === c.track ? "border-brand-600" : "border-ink-200"}`}>
+            <Icon name="Award" className="h-5 w-5 shrink-0 text-brand-600" /> {x.title}
+          </button>
+        ))}
+      </div>
+      {error && <p role="alert" className="mt-3 text-sm font-semibold text-red-700">{error}</p>}
+      {mine && <button type="button" className="focus-ring mt-3 rounded text-sm font-semibold text-brand-700 hover:underline" onClick={() => setEditing(false)}>Keep {mine.title}</button>}
+    </section>
   );
 }

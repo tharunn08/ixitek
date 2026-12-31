@@ -38,6 +38,7 @@ async function lessonSnapshot(l, { videoV, examV }, conn) {
   return {
     title: l.title, description: l.description || "", completionRule: l.completion_rule, watchPercent: l.watch_percent, videoId: s(l.video_id), videoV: s(videoV), examV: s(examV),
     resources: res.map((r) => ({ id: s(r.id), fileId: s(r.file_id), title: r.title, name: r.original_name, mime: r.mime, bytes: Number(r.bytes) })),
+    ...(json(l.tracks_json, null) ? { tracks: json(l.tracks_json) } : {}),
   };
 }
 async function courseFields(c, conn) {
@@ -46,6 +47,8 @@ async function courseFields(c, conn) {
     title: c.title, slug: c.slug, summary: c.summary, description: c.description || "", objectives: json(c.objectives_json, []), category: c.category, difficulty: c.difficulty,
     accessType: c.access_type, priceAmount: s(c.price_amount), priceCurrency: c.price_currency, estimatedMinutes: c.estimated_minutes,
     thumbFileId: s(c.thumb_file_id), bannerFileId: s(c.banner_file_id), prerequisites: pre.map((p) => s(p.id)),
+    // Only when used, so courses published earlier do not look changed.
+    ...(c.more_coming ? { moreComing: true } : {}), ...(json(c.certificates_json, []).length ? { certificates: json(c.certificates_json, []) } : {}),
   };
 }
 /** Published modules and lessons in their current order. */
@@ -295,7 +298,8 @@ async function release(conn, courseId, ctx, { transition } = {}, why = null, { f
   const v = await versionIfChanged({ type: "course", entity: c, snapshot, ctx, note: note(ctx, why || "Course updated"), restoredFromId }, conn);
   if (!v.changed) return v;
   await query("UPDATE uni_courses SET published_version_id = :v WHERE id = :id", { v: v.id, id: c.id }, conn);
-  const mode = ["move", "keep"].includes(transition) ? transition : (await options.load()).transition;
+  // While lessons are still being added, every learner follows the newest version.
+  const mode = base.moreComing || (c.published_version_id && (await versions.get(c.published_version_id, conn)).snapshot.moreComing) ? "move" : ["move", "keep"].includes(transition) ? transition : (await options.load()).transition;
   if (mode === "move" && c.published_version_id) {
     // Learners who finished stay on the version they completed.
     const p = { v: v.id, c: c.id };
@@ -408,7 +412,7 @@ async function restoreExamIn(conn, lessonId, snap, ctx) {
   }
 }
 async function restoreLessonIn(conn, lessonId, snap, ctx) {
-  await query("UPDATE uni_lessons SET title = :t, description = :d, completion_rule = :c, watch_percent = :w, video_id = :v, updated_by = :u WHERE id = :id", { t: snap.title, d: snap.description || null, c: snap.completionRule, w: snap.watchPercent, v: snap.videoId, u: ctx.user ? ctx.user.id : null, id: lessonId }, conn);
+  await query("UPDATE uni_lessons SET title = :t, description = :d, completion_rule = :c, watch_percent = :w, tracks_json = :tr, video_id = :v, updated_by = :u WHERE id = :id", { tr: snap.tracks && snap.tracks.length ? JSON.stringify(snap.tracks) : null, t: snap.title, d: snap.description || null, c: snap.completionRule, w: snap.watchPercent, v: snap.videoId, u: ctx.user ? ctx.user.id : null, id: lessonId }, conn);
   await query("UPDATE uni_lesson_resources SET removed_at = COALESCE(removed_at, CURRENT_TIMESTAMP(3)) WHERE lesson_id = :id", { id: lessonId }, conn);
   let i = 0;
   for (const r of snap.resources || []) await query("UPDATE uni_lesson_resources SET removed_at = NULL, title = :t, sort_order = :n WHERE id = :id AND lesson_id = :l", { t: r.title, n: ++i, id: r.id, l: lessonId }, conn);
@@ -461,8 +465,8 @@ async function restore(versionId, ctx, opts = {}) {
     await row("course", id, conn, { lock: true });
     const u = ctx.user.id;
     await query(
-      `UPDATE uni_courses SET title = :t, summary = :s, description = :d, objectives_json = :o, category = :cat, difficulty = :diff, access_type = :a, price_amount = :pa, price_currency = :pc, estimated_minutes = :m, thumb_file_id = :tf, banner_file_id = :bf, updated_by = :u WHERE id = :id`,
-      { t: c.title, s: c.summary, d: c.description || null, o: JSON.stringify(c.objectives || []), cat: c.category, diff: c.difficulty, a: c.accessType, pa: c.priceAmount, pc: c.priceCurrency, m: c.estimatedMinutes, tf: c.thumbFileId, bf: c.bannerFileId, u, id }, conn
+      `UPDATE uni_courses SET title = :t, summary = :s, description = :d, objectives_json = :o, category = :cat, difficulty = :diff, access_type = :a, price_amount = :pa, price_currency = :pc, estimated_minutes = :m, more_coming = :mc, certificates_json = :cj, thumb_file_id = :tf, banner_file_id = :bf, updated_by = :u WHERE id = :id`,
+      { mc: c.moreComing ? 1 : 0, cj: c.certificates && c.certificates.length ? JSON.stringify(c.certificates) : null, t: c.title, s: c.summary, d: c.description || null, o: JSON.stringify(c.objectives || []), cat: c.category, diff: c.difficulty, a: c.accessType, pa: c.priceAmount, pc: c.priceCurrency, m: c.estimatedMinutes, tf: c.thumbFileId, bf: c.bannerFileId, u, id }, conn
     );
     await query("DELETE FROM uni_course_prerequisites WHERE course_id = :id", { id }, conn);
     for (const p of c.prerequisites || []) await query("INSERT INTO uni_course_prerequisites (course_id, requires_course_id) VALUES (:id, :p)", { id, p }, conn);

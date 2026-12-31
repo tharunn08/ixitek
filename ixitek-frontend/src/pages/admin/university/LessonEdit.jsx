@@ -66,7 +66,7 @@ export default function LessonEdit() {
 
 function Text({ lesson, reload, can }) {
   const tree = useTree();
-  const { f, bind, dirty } = useForm({ title: lesson.title, description: lesson.description, completionRule: lesson.completionRule, watchPercent: lesson.watchPercent }, `${lesson.id}-${lesson.title}-${lesson.description}-${lesson.completionRule}-${lesson.watchPercent}`);
+  const { f, setF, bind, dirty } = useForm({ title: lesson.title, description: lesson.description, completionRule: lesson.completionRule, watchPercent: lesson.watchPercent, tracks: lesson.tracks }, `${lesson.id}-${lesson.title}-${lesson.description}-${lesson.completionRule}-${lesson.watchPercent}-${lesson.tracks.join()}`);
   const { run, busy, error, fields } = useRun();
   const modules = tree.courses.find((c) => c.id === lesson.courseId)?.modules || [];
   return (
@@ -78,6 +78,15 @@ function Text({ lesson, reload, can }) {
           <Field label="The lesson is complete when"><select className={inputCls} {...bind("completionRule")}><option value="video_and_exam">The video is watched and the exam is passed</option><option value="video_only">The video is watched</option></select></Field>
           <Field label="Watch requirement (% of the video)" error={fields.watchPercent}><input type="number" min="1" max="100" className={inputCls} {...bind("watchPercent")} /></Field>
         </div>
+        {lesson.certificates.length > 0 && (
+          <div role="group" aria-labelledby="uni-tracks" className="flex flex-col gap-1.5">
+            <span id="uni-tracks" className="text-xs font-semibold text-ink-700">Who takes this lesson</span>
+            <div className="flex flex-col gap-1.5 rounded-lg border border-ink-200 p-3">
+              {lesson.certificates.map((c) => <label key={c.key} className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-brand-600" checked={f.tracks.includes(c.key)} onChange={(e) => setF({ ...f, tracks: e.target.checked ? [...f.tracks, c.key] : f.tracks.filter((x) => x !== c.key) })} /> Only for {c.title}</label>)}
+            </div>
+            <p className="text-xs text-ink-500">Choose none for everyone</p>
+          </div>
+        )}
         <ErrorBanner>{error}</ErrorBanner>
         {can.edit && <div className="flex flex-wrap items-center gap-3"><SaveButton busy={busy} dirty={dirty} error={error} />
           {modules.length > 1 && <label className="flex items-center gap-2 text-xs text-ink-500">Module <select className={`${inputCls} w-auto py-1 text-xs`} value={lesson.moduleId} onChange={async (e) => (await run(() => send(`/lessons/${lesson.id}/move`, { moduleId: e.target.value }))) && reload()}>{modules.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}</select></label>}

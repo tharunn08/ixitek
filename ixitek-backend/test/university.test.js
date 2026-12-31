@@ -889,3 +889,86 @@ test("video keys stay readable when MEDIA_KEY_SECRET is added later", () => {
     if (before === undefined) delete process.env.MEDIA_KEY_SECRET; else process.env.MEDIA_KEY_SECRET = before;
   }
 });
+
+test("a course published module by module: no certificate before the last lesson, then one by role", async () => {
+  // As in the course plan: shared lessons first, then lessons for one role only.
+  const certificates = [{ title: "Ixitek Sales Engineer" }, { title: "Ixitek Technical Support Engineer" }];
+  refused(await content.post(`${A}/courses/import`).send({ format: "ixitek-university-course/1", course: { title: "Roles", certificates: [certificates[0], certificates[0]] }, modules: [] }), 400, /twice/);
+  const lesson = (title, tracks) => ({ title, completionRule: "video_only", tracks });
+  const imported = ok(await content.post(`${A}/courses/import`).send({
+    format: "ixitek-university-course/1", course: { title: "Roles", moreComing: true, certificates },
+    modules: [{ title: "Shared", lessons: [lesson("One"), lesson("Two")] }, { title: "By role", lessons: [lesson("Sell", ["ixitek-sales-engineer"]), lesson("Test", ["ixitek-technical-support-engineer"]), lesson("Handover")] }],
+  }), 201);
+  const get = async () => ok(await content.get(`${A}/courses/${imported.id}`)).course;
+  let c = await get();
+  assert.deepEqual([c.moreComing, c.certificates.map((x) => x.key)], [true, ["ixitek-sales-engineer", "ixitek-technical-support-engineer"]]);
+  const L = Object.fromEntries(c.modules.flatMap((m) => m.lessons).map((l) => [l.title, l]));
+  assert.deepEqual([L.One.tracks, L.Sell.tracks, L.Sell.certificates.length], [[], ["ixitek-sales-engineer"], 2]);
+  const v = await uploadAndProcess(content, S.videoB, { title: "Roles video", fingerprint: "roles" });
+  for (const l of Object.values(L)) ok(await content.post(`${A}/videos/${v.videoId}/assign`).send({ lessonId: l.id, mode: "also" }));
+
+  // Only lesson one goes live.
+  ok(await content.post(`${A}/lessons/${L.One.id}/publish`).send({}));
+  ok(await content.post(`${A}/modules/${c.modules[0].id}/publish`).send({}));
+  ok(await content.post(`${A}/courses/${c.id}/publish`).send({}));
+  const page = ok(await request(server).get(`${U}/courses/roles`)).course;
+  assert.deepEqual([page.lessons, page.moreComing, page.certificates.map((x) => x.title)], [1, true, certificates.map((x) => x.title)]);
+  const all = [[0, 6000], [6000, 12500]];
+  const mine = async (l) => ok(await l.get(`${U}/learn/roles`)).course;
+  const sales = await learner("Sana Sales", "9845000101", "sana@example.com");
+  const tech = await learner("Tej Tech", "9845000102", "tej@example.com");
+  for (const l of [sales, tech]) {
+    ok(await l.post(`${U}/courses/roles/enroll`), 201);
+    await play(l, L.One.id, all);
+    const m = await mine(l);
+    assert.deepEqual([m.status, m.lessonsCompleted, m.lessonsTotal, m.certificateNo], ["active", 1, 1, null], "every open lesson is done, but the course is not");
+  }
+  refused(await sales.post(`${U}/courses/roles/certificate`).send({ certificate: "ceo" }), 400);
+  assert.equal(ok(await sales.post(`${U}/courses/roles/certificate`).send({ certificate: "ixitek-sales-engineer" })).course.track, "ixitek-sales-engineer");
+
+  // The rest goes live. "keep" does not leave learners behind on the unfinished course.
+  const publish = (body = {}) => content.post(`${A}/courses/${c.id}/publish`).send({ includeReady: true, transition: "keep", ...body });
+  for (const n of ["Two", "Sell", "Test", "Handover"]) ok(await content.post(`${A}/lessons/${L[n].id}/publish`).send({ transition: "keep" }));
+  ok(await publish());
+  await worker.drain();
+  const names = (m) => m.modules.flatMap((x) => x.lessons.map((l) => l.title));
+  assert.deepEqual(names(await mine(sales)), ["One", "Two", "Sell", "Handover"]);
+  assert.deepEqual(names(await mine(tech)), ["One", "Two", "Handover"], "before choosing, only the shared lessons");
+  refused(await sales.post(`${U}/lessons/${L.Test.id}/open`), 404);
+  for (const n of ["Two", "Sell", "Handover"]) await play(sales, L[n].id, all);
+  assert.deepEqual([(await mine(sales)).status, (await mine(sales)).certificateNo], ["active", null], "still announced as unfinished");
+
+  // Course complete: the finished learner gets the certificate without doing anything.
+  ok(await content.put(`${A}/courses/${c.id}`).send({ moreComing: false }));
+  c = await get();
+  assert.equal(c.hasChanges, true);
+  ok(await publish());
+  await worker.drain();
+  const s = await mine(sales);
+  assert.equal(s.status, "completed");
+  const cert = ok(await request(server).get(`${U}/certificates/${s.certificateNo}`)).certificate;
+  assert.deepEqual([cert.award, cert.course, cert.holder], ["Ixitek Sales Engineer", "Roles", "Sana Sales"]);
+  refused(await sales.post(`${U}/courses/roles/certificate`).send({ certificate: "ixitek-technical-support-engineer" }), 409, /finished/);
+  await jobs.drain();
+  const mail = await db.one("SELECT subject FROM email_messages WHERE template = 'university_certificate' AND to_email = 'sana@example.com'");
+  assert.equal(mail.subject, "Your certificate: Ixitek Sales Engineer");
+
+  // The other role: nothing before the choice, then only its own lessons are needed.
+  for (const n of ["Two", "Handover"]) await play(tech, L[n].id, all);
+  assert.equal((await mine(tech)).certificateNo, null, "no certificate without a choice");
+  const t1 = ok(await tech.post(`${U}/courses/roles/certificate`).send({ certificate: "ixitek-technical-support-engineer" })).course;
+  assert.deepEqual([t1.status, names(t1)], ["active", ["One", "Two", "Test", "Handover"]]);
+  await play(tech, L.Test.id, all);
+  const t2 = await mine(tech);
+  assert.equal(ok(await request(server).get(`${U}/certificates/${t2.certificateNo}`)).certificate.award, "Ixitek Technical Support Engineer");
+  const pdf = await tech.get(`${U}/certificates/${t2.certificateNo}/pdf`).buffer(true).parse((res, cb) => { const d = []; res.on("data", (x) => d.push(x)); res.on("end", () => cb(null, Buffer.concat(d))); });
+  assert.equal(pdf.body.subarray(0, 5).toString(), "%PDF-");
+  if (process.env.KEEP_CERT) fs.writeFileSync(process.env.KEEP_CERT, pdf.body);
+
+  // Renaming a certificate keeps lessons and learners; export, import and copy carry everything.
+  ok(await content.put(`${A}/courses/${c.id}`).send({ certificates: [{ ...c.certificates[0], title: "Sales Engineer (Ixitek)" }, c.certificates[1]] }));
+  const file = ok(await content.get(`${A}/courses/${c.id}/file`));
+  assert.deepEqual([file.course.certificates[0], file.modules[1].lessons[0].tracks, file.course.moreComing], [{ key: "ixitek-sales-engineer", title: "Sales Engineer (Ixitek)" }, ["ixitek-sales-engineer"], false]);
+  const copy = ok(await content.post(`${A}/courses/${c.id}/duplicate`).send({}), 201);
+  assert.deepEqual(ok(await content.get(`${A}/courses/${copy.id}`)).course.modules[1].lessons.map((l) => l.tracks.length), [1, 1, 0]);
+});

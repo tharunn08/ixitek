@@ -33,5 +33,5 @@ bus.on("university.retake_decided", async ({ requestId }) => {
 });
 bus.on("university.certificate_issued", async ({ certificateId }) => {
   const c = await certificates.byId(certificateId);
-  await email.queue("university_certificate", c.email, { name: c.holder, course: c.course, certificateNo: c.certificateNo, verifyUrl: c.verifyUrl }, { key: certificateId, related: { type: "university_certificate", id: c.certificateNo }, attachments: [{ kind: "certificate", id: certificateId }] });
+  await email.queue("university_certificate", c.email, { name: c.holder, course: c.course, award: c.award, certificateNo: c.certificateNo, verifyUrl: c.verifyUrl }, { key: certificateId, related: { type: "university_certificate", id: c.certificateNo }, attachments: [{ kind: "certificate", id: certificateId }] });
 });

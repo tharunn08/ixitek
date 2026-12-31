@@ -15,7 +15,7 @@ const secondsOf = (lessons) => Math.round(lessons.reduce((n, l) => n + (l.video 
 function courseCard(snap, lessons, modules, base) {
   return {
     slug: snap.slug, title: snap.title, summary: snap.summary, category: snap.category, difficulty: snap.difficulty, accessType: snap.accessType, priceAmount: snap.priceAmount, priceCurrency: snap.priceCurrency, estimatedMinutes: snap.estimatedMinutes,
-    thumb: image(snap.thumbFileId, base), banner: image(snap.bannerFileId, base), modules: modules.length, lessons: lessons.length, videoSeconds: secondsOf(lessons),
+    thumb: image(snap.thumbFileId, base), banner: image(snap.bannerFileId, base), modules: modules.length, lessons: lessons.length, videoSeconds: secondsOf(lessons), moreComing: Boolean(snap.moreComing), certificates: snap.certificates || [],
   };
 }
 const outline = (modules) => modules.map((m) => ({ id: m.id, title: m.title, description: m.description, objectives: m.objectives, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, durationMs: l.video ? l.video.durationMs : null, hasExam: l.completionRule === "video_and_exam", downloads: (l.resources || []).length })) }));
@@ -87,12 +87,12 @@ async function learnerCourse(user, slug) {
     await tx((conn) => progress.recalculate(conn, e.id));
     e = await one("SELECT * FROM uni_enrollments WHERE id = :id", { id: e.id });
   }
-  const eff = await progress.effective(e.course_version_id);
+  const eff = await progress.effective(e.course_version_id, null, e.track);
   const seq = progress.sequence(eff, await query("SELECT * FROM uni_lesson_progress WHERE enrollment_id = :e", { e: e.id }));
   const cert = await one("SELECT certificate_no FROM uni_certificates WHERE enrollment_id = :e AND status = 'valid'", { e: e.id });
   const next = seq.find((x) => x.unlocked && !x.completed);
   return {
-    slug: c.slug, title: eff.course.title, summary: eff.course.summary, thumb: image(eff.course.thumbFileId), status: e.status, progress: e.status === "completed" ? 100 : e.progress_percent, completedAt: e.completed_at, certificateNo: cert ? cert.certificate_no : null, version: eff.version,
+    slug: c.slug, title: eff.course.title, summary: eff.course.summary, thumb: image(eff.course.thumbFileId), status: e.status, progress: e.status === "completed" ? 100 : e.progress_percent, completedAt: e.completed_at, certificateNo: cert ? cert.certificate_no : null, version: eff.version, moreComing: Boolean(eff.course.moreComing), certificates: eff.course.certificates || [], track: progress.trackOf(eff.course, e.track)?.key || null,
     modules: eff.modules.map((m) => ({ id: m.id, title: m.title, description: m.description, objectives: m.objectives, lessons: m.lessons.map((l) => lessonItem(seq.find((x) => x.lesson.id === l.id))) })),
     lessonsTotal: seq.length, lessonsCompleted: seq.filter((x) => x.completed).length, nextLessonId: next ? next.lesson.id : null, lastLessonId: e.last_lesson_id ? String(e.last_lesson_id) : null,
   };
@@ -170,7 +170,7 @@ async function previewCourse(courseId) {
   return {
     page: { id: String(courseId), ...courseCard(w.course, w.lessons, w.modules, base), description: w.course.description, objectives: w.course.objectives, outline: outline(w.modules), prerequisites: pre, enrollmentOpen: true, me: null, enrollment: null },
     learn: {
-      slug: w.course.slug, title: w.course.title, summary: w.course.summary, thumb: image(w.course.thumbFileId, base), status: "preview", progress: 0, certificateNo: null, lessonsTotal: w.lessons.length, lessonsCompleted: 0, nextLessonId: w.lessons[0] ? w.lessons[0].id : null, lastLessonId: null,
+      slug: w.course.slug, title: w.course.title, summary: w.course.summary, thumb: image(w.course.thumbFileId, base), status: "preview", moreComing: Boolean(w.course.moreComing), certificates: w.course.certificates || [], track: null, progress: 0, certificateNo: null, lessonsTotal: w.lessons.length, lessonsCompleted: 0, nextLessonId: w.lessons[0] ? w.lessons[0].id : null, lastLessonId: null,
       modules: w.modules.map((m) => ({ id: m.id, title: m.title, description: m.description, objectives: m.objectives, lessons: m.lessons.map((l) => ({ id: l.id, title: l.title, durationMs: l.video ? l.video.durationMs : null, hasExam: l.completionRule === "video_and_exam", unlocked: true, completed: false, watchedPercent: 0, videoCompleted: false, bestScore: null, draft: !states.get(l.id) })) })),
     },
   };

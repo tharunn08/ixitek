@@ -48,8 +48,20 @@ function resumeAt({ position, ranges, duration, done }) {
 }
 
 // ── The course as this learner has it ──
-/** Pinned course version, minus anything that is no longer published. */
-async function effective(courseVersionId, conn = null) {
+/** Certificates a course offers, and the one a learner chose (null = none yet, or it no longer exists). */
+const trackOf = (course, track) => ((course.certificates || []).find((c) => c.key === track) || null);
+/** Does a lesson belong to this certificate? A lesson without a valid certificate is for everyone. */
+function inTrack(course, lesson, track) {
+  const keys = (course.certificates || []).map((c) => c.key);
+  const only = (lesson.tracks || []).filter((k) => keys.includes(k));
+  return !only.length || only.includes(track);
+}
+/**
+ * Pinned course version, minus anything that is no longer published. With a
+ * `track` (a certificate key, or null when none is chosen) only the lessons
+ * that this learner takes; without it, every lesson.
+ */
+async function effective(courseVersionId, conn = null, track = undefined) {
   const cv = await versions.get(courseVersionId, conn);
   const mods = cv.snapshot.modules || [];
   const live = await query("SELECT l.id FROM uni_lessons l JOIN uni_modules m ON m.id = l.module_id WHERE m.course_id = :c AND l.status = 'published' AND m.status = 'published'", { c: cv.entityId }, conn);
@@ -57,7 +69,7 @@ async function effective(courseVersionId, conn = null) {
   const map = await versions.getMany(mods.flatMap((m) => [m.v, ...m.lessons.map((l) => l.v)]), conn);
   const videos = await versions.getMany(mods.flatMap((m) => m.lessons.map((l) => map.get(l.v)?.snapshot.videoV)), conn);
   const modules = mods
-    .map((m) => ({ id: m.id, ...map.get(m.v).snapshot, lessons: m.lessons.filter((l) => liveIds.has(l.id)).map((l) => ({ id: l.id, versionId: l.v, ...map.get(l.v).snapshot, video: videos.get(map.get(l.v).snapshot.videoV)?.snapshot || null })) }))
+    .map((m) => ({ id: m.id, ...map.get(m.v).snapshot, lessons: m.lessons.filter((l) => liveIds.has(l.id) && (track === undefined || inTrack(cv.snapshot, map.get(l.v).snapshot, track))).map((l) => ({ id: l.id, versionId: l.v, ...map.get(l.v).snapshot, video: videos.get(map.get(l.v).snapshot.videoV)?.snapshot || null })) }))
     .filter((m) => m.lessons.length);
   return { courseId: cv.entityId, version: cv.no, course: cv.snapshot, modules, lessons: modules.flatMap((m) => m.lessons) };
 }
@@ -96,7 +108,7 @@ async function access(user, lessonId, { conn = null, lock = false, unlocked = tr
   if (!c) throw notFound("Lesson not found.");
   const enrollment = await one(`SELECT * FROM uni_enrollments WHERE student_id = :s AND course_id = :c${lock ? " FOR UPDATE" : ""}`, { s: student.id, c: c.id }, conn);
   assertEnrollment(enrollment, c);
-  const eff = await effective(enrollment.course_version_id, conn);
+  const eff = await effective(enrollment.course_version_id, conn, enrollment.track);
   const rows = await query("SELECT * FROM uni_lesson_progress WHERE enrollment_id = :e", { e: enrollment.id }, conn);
   const seq = sequence(eff, rows);
   const state = seq.find((x) => x.lesson.id === id);
@@ -248,7 +260,7 @@ async function heartbeat(user, sessionId, body, req) {
     const enr = await one("SELECT e.*, st.status AS student_status, c.status AS course_status FROM uni_enrollments e JOIN uni_students st ON st.id = e.student_id JOIN uni_courses c ON c.id = e.course_id WHERE e.id = :id FOR UPDATE", { id: s.enrollment_id }, conn);
     if (enr.student_status !== "active") throw new AppError(403, "SUSPENDED", "Your Ixitek University access is suspended. Contact Ixitek support.");
     assertEnrollment(enr, { status: enr.course_status });
-    const eff = await effective(enr.course_version_id, conn);
+    const eff = await effective(enr.course_version_id, conn, enr.track);
     const lesson = eff.lessons.find((l) => l.id === String(s.lesson_id));
     if (!lesson) throw new AppError(409, "SESSION_ENDED", "This lesson is no longer available.", { reason: "access_changed" });
     const r = await one("SELECT * FROM uni_lesson_progress WHERE enrollment_id = :e AND lesson_id = :l FOR UPDATE", { e: enr.id, l: s.lesson_id }, conn);
@@ -302,12 +314,14 @@ async function completeLesson(conn, enr, lessonId) {
 async function recalculate(conn, enrollmentId) {
   const e = await one("SELECT * FROM uni_enrollments WHERE id = :id FOR UPDATE", { id: enrollmentId }, conn);
   if (!e || e.status === "completed") return e;
-  const eff = await effective(e.course_version_id, conn);
+  const eff = await effective(e.course_version_id, conn, e.track);
   const rows = await query("SELECT * FROM uni_lesson_progress WHERE enrollment_id = :e", { e: e.id }, conn);
   const seq = sequence(eff, rows);
   const done = seq.filter((x) => x.completed).length;
   const pct = seq.length ? Math.floor((done / seq.length) * 100) : 0;
-  if (e.status === "active" && seq.length && done === seq.length) {
+  // Not finished while more lessons are announced, or before a certificate is chosen.
+  const open = eff.course.moreComing || ((eff.course.certificates || []).length > 0 && !trackOf(eff.course, e.track));
+  if (e.status === "active" && seq.length && done === seq.length && !open) {
     await query("UPDATE uni_enrollments SET status = 'completed', progress_percent = 100, completed_at = CURRENT_TIMESTAMP(3) WHERE id = :id", { id: e.id }, conn);
     await events.add(conn, { studentId: e.student_id, enrollmentId: e.id, courseId: e.course_id, type: "course_completed" });
     await certificates.issue(conn, e.id);
@@ -316,6 +330,6 @@ async function recalculate(conn, enrollmentId) {
 }
 
 module.exports = {
-  effective, access, studentOf, assertEnrollment, sequence, ensureRow, openLesson, startPlayback, startPreview, heartbeat, endPlayback, endAll, completeLesson, recalculate, flag, captionList,
+  effective, trackOf, inTrack, access, studentOf, assertEnrollment, sequence, ensureRow, openLesson, startPlayback, startPreview, heartbeat, endPlayback, endAll, completeLesson, recalculate, flag, captionList,
   merge, intersect, total, percentOf, resumeAt, SESSION_TIMEOUT_SECONDS,
 };
